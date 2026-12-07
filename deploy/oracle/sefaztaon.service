@@ -11,8 +11,11 @@ EnvironmentFile=/etc/sefaztaon.env
 ExecStart=/opt/sefaztaon/venv/bin/python main.py
 Restart=always
 RestartSec=5
+# Chave mestra do cofre do certificado: só root lê o arquivo; o systemd entrega
+# uma cópia em memória ao processo ($CREDENTIALS_DIRECTORY/sefaztaon-master-key).
+LoadCredential=sefaztaon-master-key:/etc/sefaztaon/master.key
 
-# Endurecimento: o certificado só vive na memória do processo
+# Endurecimento: só o diretório de dados (cofre cifrado + SQLite) é gravável
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

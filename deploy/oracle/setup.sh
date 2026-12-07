@@ -56,9 +56,15 @@ MONITOR_HOST=127.0.0.1
 MONITOR_PORT=8000
 MONITOR_DATA_DIR=$DATA_DIR
 CORS_ORIGINS=$CORS_ORIGINS
-CERT_SESSION_TTL=150
 ENV
 chmod 640 /etc/sefaztaon.env && chgrp "$APP_USER" /etc/sefaztaon.env
+
+echo "==> Chave mestra do cofre do certificado (gerada uma vez, só root lê)"
+install -d -m 700 /etc/sefaztaon
+if [ ! -s /etc/sefaztaon/master.key ]; then
+  (umask 077; "$APP_DIR/venv/bin/python" -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())" > /etc/sefaztaon/master.key)
+fi
+chmod 600 /etc/sefaztaon/master.key
 
 install -m 644 "$APP_DIR/deploy/oracle/sefaztaon.service" /etc/systemd/system/sefaztaon.service
 systemctl daemon-reload

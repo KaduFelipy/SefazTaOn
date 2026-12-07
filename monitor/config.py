@@ -26,8 +26,7 @@ PORT = int(os.environ.get("MONITOR_PORT") or os.environ.get("PORT") or "8000")
 # Ex.: CORS_ORIGINS=https://usuario.github.io
 CORS_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 
-# Certificado anexado pela web: descartado se o navegador parar de mandar heartbeat.
-CERT_SESSION_TTL = max(30.0, float(os.environ.get("CERT_SESSION_TTL", "150")))
+# Certificado anexado pela web: limite do upload (um A1 tem poucos KB).
 CERT_UPLOAD_MAX_BYTES = 64 * 1024
 
 # Keep-alive (PaaS que hibernam, ex.: Render free): ping aleatório entre MIN e MAX segundos.
@@ -68,7 +67,7 @@ if DEFAULT_AMBIENTE not in (1, 2):
 # Persistência SQLite (apenas métricas públicas; nunca grava certificado ou senha)
 DATA_DIR = Path(os.environ.get("MONITOR_DATA_DIR", str(BASE_DIR / "data")))
 DB_PATH = Path(os.environ.get("MONITOR_DB_PATH", str(DATA_DIR / "sefaztaon.db")))
-# Cofre do certificado A1 (AES-256-GCM). Gerenciado só pelo terminal: python -m monitor.certctl
+# Cofre do certificado A1 (AES-256-GCM): anexado pela página ou via python -m monitor.certctl
 CERT_VAULT_PATH = Path(os.environ.get("SEFAZTAON_CERT_VAULT", str(DATA_DIR / "cert.enc")))
 RETENTION_RAW_DAYS = max(1, int(os.environ.get("RETENTION_RAW_DAYS", "30")))
 

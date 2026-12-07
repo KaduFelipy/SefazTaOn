@@ -237,9 +237,10 @@ class IntegrationMTLSTests(unittest.TestCase):
             self.assertEqual(set(ov["docs_summary"].keys()), {"NFe", "NFCe", "CTe"})
             self.assertIsNone(ov["certificate"])
 
-            # 2. Não existe mais nenhuma rota de escrita na API pública
+            # 2. Fora o certificado (protegido por token), não há rota de escrita na API pública
+            self.assertEqual(client.post("/api/v1/certificate").status_code, 400)
+            self.assertEqual(client.delete("/api/v1/certificate").status_code, 403)
             for method, path in (
-                ("POST", "/api/v1/certificate"), ("DELETE", "/api/v1/certificate"),
                 ("POST", "/api/certificate"), ("PUT", "/api/v1/settings"),
                 ("POST", "/api/v1/targets/NFe:PR:41:1/run"),
             ):
@@ -326,14 +327,18 @@ class IntegrationMTLSTests(unittest.TestCase):
             ext["storage"].stop()
 
 
-    def test_web_certificate_session_lives_only_while_page_is_open(self):
-        app = create_app(
-            catalogs=self._fake_catalogs(),
-            db_path=self.tmp / "web.db",
-            ca_override=self.pki["ca_pem"],
-            start_background=False,
-            api_cache_ttl=0,
-        )
+    def test_web_certificate_is_kept_in_encrypted_vault(self):
+        vault = self.tmp / "web-vault" / "cert.enc"
+        key_b64 = generate_master_key()
+        env = {"SEFAZTAON_MASTER_KEY": key_b64}
+        with mock.patch.dict(os.environ, env),                 mock.patch.object(main_module.config, "CERT_VAULT_PATH", vault):
+            app = create_app(
+                catalogs=self._fake_catalogs(),
+                db_path=self.tmp / "web.db",
+                ca_override=self.pki["ca_pem"],
+                start_background=False,
+                api_cache_ttl=0,
+            )
         ext = app.extensions["sefaztaon"]
         ext["storage"].start()
         origin = "https://exemplo.github.io"
@@ -350,69 +355,114 @@ class IntegrationMTLSTests(unittest.TestCase):
             pfx = self.pki["client_pfx"]
             pwd = self.pki["client_password"]
 
-            def upload(password, ip):
+            def upload(password, ip, token=None):
+                headers = {"X-Forwarded-For": ip}
+                if token:
+                    headers["X-Admin-Token"] = token
                 return client.post(
-                    "/api/v1/session/certificate",
+                    "/api/v1/certificate",
                     data={"pfx": (io.BytesIO(pfx), "cert.pfx"), "password": password},
                     content_type="multipart/form-data",
-                    headers={"X-Forwarded-For": ip},
+                    headers=headers,
                 )
 
-            # Senha errada: erro genérico, nada carregado
-            r = upload("errada", "10.0.0.1")
-            self.assertEqual(r.status_code, 400)
-            self.assertIsNone(ext["store"].material())
+            with mock.patch.dict(os.environ, env):
+                # Senha errada: erro genérico, nada carregado nem gravado
+                r = upload("errada", "10.0.0.1")
+                self.assertEqual(r.status_code, 400)
+                self.assertIsNone(ext["store"].material())
+                self.assertFalse(vault.exists())
 
-            # Upload válido: token devolvido, senha nunca ecoada
-            r = upload(pwd, "10.0.0.2")
-            self.assertEqual(r.status_code, 200)
-            body = r.get_json()
-            token = body["token"]
-            self.assertNotIn(pwd, r.get_data(as_text=True))
-            self.assertTrue(body["certificate"]["loaded"])
-            ov = client.get("/api/v1/overview?doc=NFe").get_json()
-            self.assertTrue(ov["cert_session_active"])
+                # Upload válido: grava o cofre cifrado e devolve o token de administração
+                r = upload(pwd, "10.0.0.2")
+                self.assertEqual(r.status_code, 200)
+                body = r.get_json()
+                token = body["admin_token"]
+                self.assertNotIn(pwd, r.get_data(as_text=True))
+                self.assertTrue(body["certificate"]["loaded"])
+                self.assertTrue(vault.exists())
+                raw = vault.read_bytes()
+                self.assertNotIn(pfx[:64], raw)                    # cifrado, não o PFX original
+                self.assertNotIn(token.encode(), ext["cert_manager"].admin_path.read_bytes())
 
-            # Segunda sessão é recusada enquanto a primeira estiver aberta
-            self.assertEqual(upload(pwd, "10.0.0.3").status_code, 409)
+                # Sobrevive a reiniciar o serviço: um processo novo carrega do cofre
+                with mock.patch.object(main_module.config, "CERT_VAULT_PATH", vault):
+                    app2 = create_app(catalogs=self._fake_catalogs(), db_path=self.tmp / "web2.db",
+                                      start_background=False, api_cache_ttl=0)
+                    self.assertTrue(load_certificate_from_vault(app2))
+                self.assertIsNotNone(app2.extensions["sefaztaon"]["store"].material())
 
-            # Heartbeat só com o token certo
-            self.assertEqual(client.post("/api/v1/session/heartbeat",
-                                         headers={"X-Session-Token": token}).status_code, 200)
-            self.assertEqual(client.post("/api/v1/session/heartbeat",
-                                         headers={"X-Session-Token": "x"}).status_code, 401)
+                # Sem o token, ninguém troca nem remove
+                self.assertEqual(upload(pwd, "10.0.0.3").status_code, 409)
+                self.assertEqual(upload(pwd, "10.0.0.3", token="x").status_code, 409)
+                self.assertEqual(client.delete("/api/v1/certificate",
+                                               headers={"X-Admin-Token": "x"}).status_code, 403)
+                self.assertIsNotNone(ext["store"].material())
 
-            # Beacon ao sair da página com token errado não derruba a sessão
-            client.post("/api/v1/session/end", data="errado", content_type="text/plain")
-            self.assertIsNotNone(ext["store"].material())
-            # Beacon com o token certo descarta o certificado da memória
-            r = client.post("/api/v1/session/end", data=token, content_type="text/plain")
-            self.assertEqual(r.status_code, 204)
-            self.assertIsNone(ext["store"].material())
-            ov = client.get("/api/v1/overview?doc=NFe").get_json()
-            self.assertIsNone(ov["certificate"])
-            self.assertFalse(ov["cert_session_active"])
+                # Com o token, troca (e o token antigo deixa de valer)
+                r = upload(pwd, "10.0.0.4", token=token)
+                self.assertEqual(r.status_code, 200)
+                new_token = r.get_json()["admin_token"]
+                self.assertNotEqual(new_token, token)
+                self.assertEqual(client.delete("/api/v1/certificate",
+                                               headers={"X-Admin-Token": token}).status_code, 403)
 
-            # Sem heartbeat por mais que o TTL, o certificado expira sozinho
-            r = upload(pwd, "10.0.0.4")
-            self.assertEqual(r.status_code, 200)
-            ws = ext["web_session"]
-            ws._last_seen -= ws.ttl + 1
-            self.assertTrue(ws.expire_if_idle())
-            self.assertIsNone(ext["store"].material())
-            self.assertEqual(client.post("/api/v1/session/heartbeat",
-                                         headers={"X-Session-Token": r.get_json()["token"]}).status_code, 401)
+                # Remoção apaga memória e cofre
+                self.assertEqual(client.delete("/api/v1/certificate",
+                                               headers={"X-Admin-Token": new_token}).status_code, 200)
+                self.assertIsNone(ext["store"].material())
+                self.assertFalse(vault.exists())
+                self.assertFalse(ext["cert_manager"].admin_path.exists())
+                ov = client.get("/api/v1/overview?doc=NFe").get_json()
+                self.assertIsNone(ov["certificate"])
+
+            # Sem chave mestra no servidor o upload é recusado (nada fica em disco sem cifra)
+            with mock.patch.dict(os.environ, {"SEFAZTAON_MASTER_KEY": ""}),                     mock.patch.object(main_module, "load_master_key", return_value=None):
+                app3 = create_app(catalogs=self._fake_catalogs(), db_path=self.tmp / "web3.db",
+                                  start_background=False, api_cache_ttl=0)
+            r = app3.test_client().post(
+                "/api/v1/certificate",
+                data={"pfx": (io.BytesIO(pfx), "cert.pfx"), "password": pwd},
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(r.status_code, 503)
 
             # Rate limit por IP
             codes = [upload("errada", "10.0.0.9").status_code for _ in range(6)]
             self.assertEqual(codes[-1], 429)
 
-            # Rotas sem upload continuam sem aceitar corpo grande
-            r = client.post("/api/v1/session/heartbeat", data="x" * 4096,
-                            headers={"X-Session-Token": "x"}, content_type="text/plain")
+            # Outras rotas continuam sem aceitar corpo grande
+            r = client.delete("/api/v1/certificate", data="x" * 4096, content_type="text/plain")
             self.assertEqual(r.status_code, 413)
         finally:
             ext["storage"].stop()
+
+
+class SchedulerOrderTests(unittest.TestCase):
+    def test_collection_order_is_nfe_then_nfce_then_cte(self):
+        from monitor.scheduler import MonitorScheduler, target_rank
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cats = load_all_catalogs()
+        storage = Storage(db_path=Path(tmp.name) / "o.db")
+        sched = MonitorScheduler(cats, TLSContextFactory(CertStore()), storage, StatusEngine(cats, storage))
+        targets = sched.targets()
+        docs = [t.documento for t in targets]
+        # Blocos contíguos na ordem NF-e -> NFC-e -> CT-e
+        first = {d: docs.index(d) for d in ("NFe", "NFCe", "CTe")}
+        last = {d: len(docs) - 1 - docs[::-1].index(d) for d in ("NFe", "NFCe", "CTe")}
+        self.assertLess(last["NFe"], first["NFCe"])
+        self.assertLess(last["NFCe"], first["CTe"])
+        self.assertEqual(targets, sorted(targets, key=target_rank))
+        # Agenda inicial e a varredura após anexar o certificado seguem a mesma ordem
+        sched.trigger_initial_sweep()
+        runs = [sched._runtime[t.id].next_run for t in targets]
+        self.assertEqual(runs, sorted(runs))
+        # A próxima execução fica ancorada no horário planejado (a ordem não embaralha)
+        rt = sched._runtime[targets[0].id]
+        rt.scheduled_at = 100.0
+        self.assertEqual(MonitorScheduler._next_in_phase(rt, 60, now=100.9), 160.0)
+        self.assertEqual(MonitorScheduler._next_in_phase(rt, 60, now=175.0), 220.0)
 
 
 class KeepAliveTests(unittest.TestCase):

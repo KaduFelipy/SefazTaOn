@@ -598,7 +598,7 @@
     const c = ov.certificate;
     const certPill = $("cert-pill");
     const certText = $("cert-pill-text");
-    certBusyElsewhere = Boolean(c && ov.cert_session_active && !sessionToken);
+    certConfigured = Boolean(c);
     renderCertForm();
     if (!c) {
       certPill.className = "chip chip-err chip-btn";
@@ -614,7 +614,7 @@
       certText.textContent = c.expiring_soon ? `Vence em ${c.days_left}d` : "Certificado válido";
       certPill.title = `Certificado A1 válido até ${until}`;
       $("cert-acc-summary").textContent = `Válido até ${until} · ${c.days_left} dias restantes`;
-      const owner = sessionToken ? " · anexado por você" : (ov.cert_session_active ? " · em uso por outra sessão" : "");
+      const owner = adminToken() ? " · anexado por este navegador" : " · salvo no servidor";
       $("cert-status").textContent = (c.expiring_soon ? "Válido (vence em breve)" : "Válido") + owner;
       $("cert-valid-until").textContent = until;
       $("cert-days-left").textContent = String(c.days_left);
@@ -934,11 +934,19 @@
   });
 
   // --- Certificado anexado pela web ---
-  // O token da sessão vive só nesta variável: não vai para cookie, localStorage
-  // nem sessionStorage. Ao sair da página ele some e o servidor descarta o A1.
-  let sessionToken = null;
-  let heartbeatTimer = null;
-  let certBusyElsewhere = false;
+  // O A1 fica no cofre cifrado do servidor e a coleta continua com a página fechada.
+  // O navegador guarda só o token de administração (troca/remoção), nunca o PFX ou a senha.
+  const ADMIN_KEY = "sefaztaon.certAdminToken";
+  let certConfigured = false;
+
+  function adminToken() {
+    try { return localStorage.getItem(ADMIN_KEY); } catch (_) { return null; }
+  }
+  function setAdminToken(tok) {
+    try {
+      if (tok) localStorage.setItem(ADMIN_KEY, tok); else localStorage.removeItem(ADMIN_KEY);
+    } catch (_) { /* modo privado: só perde a opção de trocar/remover por aqui */ }
+  }
 
   function setCertMsg(text, kind) {
     const el = $("cert-msg");
@@ -947,42 +955,18 @@
   }
 
   function renderCertForm() {
-    const mine = Boolean(sessionToken);
-    $("cert-file").disabled = mine || certBusyElsewhere;
-    $("cert-password").disabled = mine || certBusyElsewhere;
-    $("btn-cert-attach").hidden = mine;
-    $("btn-cert-attach").disabled = certBusyElsewhere;
-    $("btn-cert-remove").hidden = !mine;
-    const busyMsg = "Outro usuário está com um certificado ativo. Aguarde ele sair da página.";
-    if (certBusyElsewhere && !mine) {
-      setCertMsg(busyMsg, "");
-    } else if ($("cert-msg").textContent === busyMsg) {
+    const owner = Boolean(adminToken());
+    const locked = certConfigured && !owner;
+    $("cert-file").disabled = locked;
+    $("cert-password").disabled = locked;
+    $("btn-cert-attach").disabled = locked;
+    $("btn-cert-attach").textContent = certConfigured ? "Trocar certificado" : "Anexar certificado";
+    $("btn-cert-remove").hidden = !(certConfigured && owner);
+    const lockedMsg = "Certificado configurado no servidor. Só o navegador que o anexou pode trocar ou remover.";
+    if (locked) {
+      setCertMsg(lockedMsg, "");
+    } else if ($("cert-msg").textContent === lockedMsg) {
       setCertMsg("", "");
-    }
-  }
-
-  function endSession(message, kind) {
-    sessionToken = null;
-    if (heartbeatTimer) clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
-    renderCertForm();
-    if (message) setCertMsg(message, kind);
-  }
-
-  async function sendHeartbeat() {
-    if (!sessionToken) return;
-    try {
-      const r = await fetch(api("/api/v1/session/heartbeat"), {
-        method: "POST",
-        headers: { "X-Session-Token": sessionToken },
-        cache: "no-store",
-      });
-      if (r.status === 401) {
-        endSession("A sessão do certificado expirou. Anexe novamente para retomar a coleta.", "error");
-        refreshAll();
-      }
-    } catch (_) {
-      // rede instável: tenta de novo no próximo ciclo (o servidor tolera alguns perdidos)
     }
   }
 
@@ -1004,44 +988,48 @@
     // Limpa os campos imediatamente: o navegador não guarda arquivo nem senha.
     pwdInput.value = "";
     fileInput.value = "";
+    const headers = {};
+    const tok = adminToken();
+    if (tok) headers["X-Admin-Token"] = tok;
     try {
-      const r = await fetch(api("/api/v1/session/certificate"), { method: "POST", body, cache: "no-store" });
+      const r = await fetch(api("/api/v1/certificate"), { method: "POST", body, headers, cache: "no-store" });
       body = null;
       const data = await r.json().catch(() => ({}));
       if (!r.ok) {
         setCertMsg(data.error || `Falha ao anexar (HTTP ${r.status}).`, "error");
         return;
       }
-      sessionToken = data.token;
-      const every = Math.max(10, Number(data.heartbeat_s) || 30) * 1000;
-      heartbeatTimer = setInterval(sendHeartbeat, every);
-      setCertMsg("Certificado anexado. A coleta começa em instantes e para quando você sair da página.", "ok");
+      setAdminToken(data.admin_token);
+      certConfigured = true;
+      setCertMsg("Certificado salvo no cofre cifrado do servidor. A coleta continua mesmo com a página fechada.", "ok");
       renderCertForm();
       refreshAll();
     } catch (e) {
-      setCertMsg("Não foi possível falar com o servidor. Ele pode estar acordando; tente de novo em alguns segundos.", "error");
+      setCertMsg("Não foi possível falar com o servidor. Tente de novo em alguns segundos.", "error");
     } finally {
       body = null;
-      btn.disabled = certBusyElsewhere;
+      renderCertForm();
     }
   });
 
   $("btn-cert-remove").addEventListener("click", async () => {
-    const token = sessionToken;
-    if (!token) return;
-    endSession("Certificado removido da memória do servidor.", "ok");
+    const tok = adminToken();
+    if (!tok) return;
     try {
-      await fetch(api("/api/v1/session"), { method: "DELETE", headers: { "X-Session-Token": token } });
-    } catch (_) { /* o servidor expira sozinho por falta de heartbeat */ }
+      const r = await fetch(api("/api/v1/certificate"), { method: "DELETE", headers: { "X-Admin-Token": tok } });
+      if (r.ok) {
+        setAdminToken(null);
+        certConfigured = false;
+        setCertMsg("Certificado removido do servidor. A coleta está pausada.", "ok");
+      } else {
+        const data = await r.json().catch(() => ({}));
+        setCertMsg(data.error || `Falha ao remover (HTTP ${r.status}).`, "error");
+      }
+    } catch (_) {
+      setCertMsg("Não foi possível falar com o servidor.", "error");
+    }
+    renderCertForm();
     refreshAll();
-  });
-
-  // Ao sair/fechar a página o servidor descarta o certificado na hora.
-  window.addEventListener("pagehide", () => {
-    if (!sessionToken) return;
-    const blob = new Blob([sessionToken], { type: "text/plain" });
-    navigator.sendBeacon(api("/api/v1/session/end"), blob);
-    endSession("", "");
   });
 
   // Inicialização

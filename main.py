@@ -21,7 +21,7 @@ from monitor.scheduler import MonitorScheduler
 from monitor.status import StatusEngine
 from monitor.storage import WINDOW_SECONDS, Storage
 from monitor.tls import TLSContextFactory
-from monitor.web_session import SessionBusyError, WebCertSession
+from monitor.cert_manager import CertLockedError, CertManager, VaultUnavailableError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -39,8 +39,8 @@ def create_app(
     start_background: bool = False,
     api_cache_ttl: float | None = None,
 ) -> Flask:
-    # API pública de leitura. A única escrita é anexar o certificado A1 pela web,
-    # que fica só em memória e é descartado quando o navegador sai da página.
+    # API pública de leitura. A única escrita é anexar/remover o certificado A1 pela web,
+    # que vai para o cofre cifrado (protegido por um token de administração).
     # As configurações da coleta vêm só de variáveis de ambiente.
     app = Flask(__name__, static_folder=str(FRONTEND_DIR / "static"), static_url_path="/static")
     # Só o upload do certificado aceita corpo (PFX ~10 KB); o resto é limitado no before_request.
@@ -66,20 +66,17 @@ def create_app(
         with cache_lock:
             response_cache.clear()
 
-    def on_web_cert_loaded() -> None:
+    def on_cert_change(kind: str) -> None:
         tls_factory.invalidate()
         clear_cache()
-        storage.enqueue_event("system", "certificate", None, "loaded", "Certificado anexado pela web")
-        scheduler.trigger_initial_sweep()
+        if kind == "loaded":
+            storage.enqueue_event("system", "certificate", None, "loaded", "Certificado anexado pela web")
+            scheduler.trigger_initial_sweep()
+        else:
+            storage.enqueue_event("system", "certificate", None, "removed", "Certificado removido pela web")
 
-    def on_web_cert_cleared(reason: str) -> None:
-        tls_factory.invalidate()
-        clear_cache()
-        storage.enqueue_event("system", "certificate", None, "removed", f"Certificado descartado ({reason})")
-
-    web_session = WebCertSession(
-        store, ttl=config.CERT_SESSION_TTL,
-        on_loaded=on_web_cert_loaded, on_cleared=on_web_cert_cleared,
+    cert_manager = CertManager(
+        store, config.CERT_VAULT_PATH, key_loader=load_master_key, on_change=on_cert_change,
     )
     upload_attempts: dict[str, list[float]] = {}
     upload_lock = threading.Lock()
@@ -92,14 +89,13 @@ def create_app(
         "storage": storage,
         "status_engine": status_engine,
         "scheduler": scheduler,
-        "web_session": web_session,
+        "cert_manager": cert_manager,
     }
 
     if start_background:
         storage.start()
         load_certificate_from_vault(app)
         scheduler.start()
-        web_session.start()
 
     def resolve_doc(raw: str | None) -> tuple[str | None, Catalog | None]:
         if not raw:
@@ -115,7 +111,8 @@ def create_app(
 
     @app.before_request
     def limit_body():
-        if request.path != "/api/v1/session/certificate" and (request.content_length or 0) > 1024:
+        is_upload = request.method == "POST" and request.path == "/api/v1/certificate"
+        if not is_upload and (request.content_length or 0) > 1024:
             return jsonify(error="Esta rota não aceita corpo de requisição."), 413
         return None
 
@@ -125,7 +122,7 @@ def create_app(
         if request.path.startswith("/api/") and origin and origin in allowed_origins:
             resp.headers["Access-Control-Allow-Origin"] = origin
             resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
-            resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Session-Token"
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-Token"
             resp.headers["Access-Control-Max-Age"] = "600"
             resp.headers.add("Vary", "Origin")
         return resp
@@ -190,7 +187,7 @@ def create_app(
             return "UF inválida", 404
         return redirect(f"/?uf={sigla}&doc={doc}", code=302)
 
-    # --- Certificado anexado pela web (somente em memória) ---
+    # --- Certificado anexado pela web (cofre cifrado no servidor) ---
 
     def _client_ip() -> str:
         fwd = request.headers.get("X-Forwarded-For", "")
@@ -209,8 +206,8 @@ def create_app(
                 upload_attempts.clear()
             return False
 
-    @app.post("/api/v1/session/certificate")
-    def api_v1_session_open():
+    @app.post("/api/v1/certificate")
+    def api_v1_certificate_install():
         if _rate_limited(_client_ip()):
             return jsonify(error="Muitas tentativas. Aguarde um minuto."), 429
         file = request.files.get("pfx")
@@ -221,40 +218,23 @@ def create_app(
         try:
             if len(data) > config.CERT_UPLOAD_MAX_BYTES:
                 return jsonify(error="Arquivo grande demais para um certificado A1."), 413
-            token, _info = web_session.open(data, password)
-        except SessionBusyError as exc:
+            admin_token, _info = cert_manager.install(data, password, request.headers.get("X-Admin-Token"))
+        except CertLockedError as exc:
             return jsonify(error=str(exc)), 409
-        except CertificateError as exc:
+        except VaultUnavailableError as exc:
+            return jsonify(error=str(exc)), 503
+        except (CertificateError, VaultError) as exc:
             return jsonify(error=str(exc)), 400
         finally:
-            # Senha e bytes do PFX não sobrevivem a esta requisição.
+            # A senha e os bytes originais do PFX não sobrevivem a esta requisição.
             del data, password
-        return jsonify(
-            token=token,
-            heartbeat_s=max(10, int(web_session.ttl / 5)),
-            ttl_s=int(web_session.ttl),
-            certificate=store.public_info(),
-        )
+        return jsonify(admin_token=admin_token, certificate=store.public_info())
 
-    @app.post("/api/v1/session/heartbeat")
-    def api_v1_session_heartbeat():
-        if not web_session.heartbeat(request.headers.get("X-Session-Token")):
-            return jsonify(ok=False, error="Sessão encerrada."), 401
+    @app.delete("/api/v1/certificate")
+    def api_v1_certificate_remove():
+        if not cert_manager.remove(request.headers.get("X-Admin-Token")):
+            return jsonify(error="Token de administração inválido."), 403
         return jsonify(ok=True)
-
-    @app.delete("/api/v1/session")
-    def api_v1_session_delete():
-        if not web_session.close(request.headers.get("X-Session-Token")):
-            return jsonify(ok=False, error="Sessão inexistente."), 401
-        return jsonify(ok=True)
-
-    # Alvo do navigator.sendBeacon ao sair da página (não permite cabeçalhos:
-    # o token vem no corpo como text/plain).
-    @app.post("/api/v1/session/end")
-    def api_v1_session_end():
-        token = request.get_data(as_text=True, cache=False).strip()[:128]
-        web_session.close(token, reason="página fechada")
-        return "", 204
 
     # --- API v1 ---
 
@@ -380,7 +360,6 @@ def create_app(
             servico=cat.servico,
             docs_summary=docs_summary,
             certificate=cert_info,
-            cert_session_active=web_session.active(),
             settings=scheduler.settings_dict(),
             verify_tls=config.VERIFY_TLS,
             monitor_offline=monitor_offline,
@@ -581,7 +560,6 @@ if __name__ == "__main__":
     ext["storage"].start()
     load_certificate_from_vault(app)
     ext["scheduler"].start()
-    ext["web_session"].start()
     KeepAlive(config.KEEPALIVE_URL, min_s=config.KEEPALIVE_MIN_S, max_s=config.KEEPALIVE_MAX_S).start()
     try:
         from waitress import serve

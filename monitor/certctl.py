@@ -1,4 +1,4 @@
-"""Gerência do certificado A1 pelo terminal (não existe upload pela API ou pela interface).
+"""Gerência do certificado A1 pelo terminal (alternativa ao anexo pela página).
 
 Uso:
   python -m monitor.certctl genkey                  # gera uma chave mestra nova (base64)
@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from . import config
+from .cert_manager import remove_vault_files
 from .cert_store import CertificateError, CertStore
 from .cert_vault import (
     VaultError,
@@ -100,7 +101,7 @@ def cmd_remove(args) -> int:
         if answer.strip().lower() not in ("s", "sim", "y", "yes"):
             print("Cancelado.")
             return 1
-    args.vault.unlink()
+    remove_vault_files(args.vault)
     print("Cofre removido. Reinicie o serviço: sudo systemctl restart sefaztaon")
     return 0
 

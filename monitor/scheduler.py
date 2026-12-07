@@ -1,7 +1,6 @@
 """Agendador multi-documento (NF-e, NFC-e, CT-e) e multi-UF com staggering, pool e limite por host."""
 from __future__ import annotations
 
-import hashlib
 import logging
 import threading
 import time
@@ -47,16 +46,31 @@ class Target:
 @dataclass
 class _TargetRuntime:
     next_run: float
+    scheduled_at: float = 0.0   # horário planejado da execução atual (mantém a fase da fila)
     in_flight: bool = False
     consecutive_errors: int = 0
     paused_until: float = 0.0
     last_manual_run: float = 0.0
 
 
-def _stable_offset(target_id: str, interval: int) -> float:
-    digest = hashlib.sha256(target_id.encode("utf-8")).digest()
-    val = int.from_bytes(digest[:4], "big")
-    return float(val % max(1, interval))
+# Ordem fixa de coleta: sempre NF-e, depois NFC-e e por último CT-e.
+# Dentro de cada documento: UFs em ordem alfabética e as contingências (SVC) no fim.
+DOC_ORDER = {"NFe": 0, "NFCe": 1, "CTe": 2}
+
+
+def target_rank(target: Target) -> tuple:
+    return (
+        DOC_ORDER.get(target.documento, 99),
+        0 if target.papel == "normal" else 1,
+        target.uf,
+        target.autorizador,
+    )
+
+
+def _sweep_step(total: int, interval: float) -> float:
+    """Espaçamento entre alvos numa rodada: cabe em até metade do intervalo (máx. 30 s)."""
+    span = min(30.0, interval / 2)
+    return span / max(1, total)
 
 
 def _session_key(target: Target) -> str:
@@ -234,15 +248,16 @@ class MonitorScheduler:
                     targets[t.id] = t
                     svc_to_target[(doc, aid)] = t.id
 
+        # Dicionário já na ordem de coleta (NF-e -> NFC-e -> CT-e)
+        targets = dict(sorted(targets.items(), key=lambda kv: target_rank(kv[1])))
         now = time.monotonic()
+        step = _sweep_step(len(targets), float(self.interval))
         new_rt: dict[str, _TargetRuntime] = {}
-        for tid, t in targets.items():
+        for i, (tid, t) in enumerate(targets.items()):
             if tid in self._runtime:
                 new_rt[tid] = self._runtime[tid]
             else:
-                eff = max(self.interval, t.min_interval or 0)
-                offset = _stable_offset(tid, eff)
-                new_rt[tid] = _TargetRuntime(next_run=now + offset)
+                new_rt[tid] = _TargetRuntime(next_run=now + i * step)
             self._host_sems.setdefault(_session_key(t), threading.Semaphore(config.MAX_PER_HOST))
 
         self._targets = targets
@@ -288,12 +303,11 @@ class MonitorScheduler:
             return self._targets.get(tid) if tid else None
 
     def trigger_initial_sweep(self) -> None:
-        """Agenda uma primeira varredura espalhada em até 25s logo após anexar o certificado."""
+        """Agenda a primeira varredura logo após anexar o certificado, na ordem NF-e -> NFC-e -> CT-e."""
         now = time.monotonic()
         with self._lock:
-            tids = sorted(self._targets.keys())
-            span = min(25.0, float(self.interval))
-            step = span / max(1, len(tids))
+            tids = list(self._targets.keys())  # já ordenados por target_rank
+            step = _sweep_step(len(tids), float(self.interval))
             for i, tid in enumerate(tids):
                 rt = self._runtime[tid]
                 rt.paused_until = 0.0
@@ -352,11 +366,26 @@ class MonitorScheduler:
                                 rt.next_run = now + max(self.interval, target.min_interval or 0)
                                 continue
                             rt.in_flight = True
+                            rt.scheduled_at = rt.next_run
                             due.append(target)
+                # Fila do pool é FIFO: submete na ordem NF-e -> NFC-e -> CT-e
+                due.sort(key=target_rank)
                 for target in due:
                     self._pool.submit(self._execute, target)
             self._wake.wait(1.0)
             self._wake.clear()
+
+    @staticmethod
+    def _next_in_phase(rt: _TargetRuntime, interval: float, now: float) -> float:
+        """Próxima execução ancorada no horário planejado (não no fim da consulta).
+
+        Assim a fila mantém a mesma ordem a cada rodada em vez de embaralhar
+        conforme a latência de cada SEFAZ.
+        """
+        nxt = (rt.scheduled_at or now) + interval
+        while nxt <= now:
+            nxt += interval
+        return nxt
 
     def _execute(self, target: Target) -> None:
         skey = _session_key(target)
@@ -422,11 +451,11 @@ class MonitorScheduler:
                         )
                     elif sample and sample.status in ("online", "svc_inativo"):
                         rt.consecutive_errors = 0
-                        rt.next_run = now + base_interval
+                        rt.next_run = self._next_in_phase(rt, base_interval, now)
                     else:
                         rt.consecutive_errors += 1
                         if rt.consecutive_errors >= 2:
                             backoff = min(base_interval * (2 ** (rt.consecutive_errors - 1)), 600)
                             rt.next_run = now + backoff
                         else:
-                            rt.next_run = now + base_interval
+                            rt.next_run = self._next_in_phase(rt, base_interval, now)

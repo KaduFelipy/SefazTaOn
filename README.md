@@ -13,7 +13,8 @@ Monitor nacional de disponibilidade e latência dos serviços fiscais da SEFAZ p
 - **Seções secundárias recolhíveis:** `Incidentes recentes`, `Certificado digital (A1)` (anexo do A1 pela web e validade) e `Configuração da coleta` (só leitura) ao final da página.
 - **Coleta estável e respeitosa às SEFAZ:**
   - Sessão `requests.Session()` **dedicada por estado** com reutilização `keep-alive` e execução sequencial por sessão (`MONITOR_MAX_PER_HOST=1`).
-  - Espalhamento determinístico (*staggering*) no intervalo, *backoff* exponencial em falhas consecutivas e pausa automática de 1h em caso de `cStat 656` (Consumo Indevido).
+  - **Ordem fixa de coleta:** cada rodada vai sempre **NF-e → NFC-e → CT-e** (UFs em ordem alfabética, contingências SVC no fim de cada bloco), espaçada em até 30 s; a próxima execução fica ancorada no horário planejado para a ordem não embaralhar com a latência.
+  - *Backoff* exponencial em falhas consecutivas e pausa automática de 1h em caso de `cStat 656` (Consumo Indevido).
   - Padrão **`POST · SOAP 1.2`** (`consStatServ` / `consStatServCTe`) em **Produção**, com opção selecionável **`Ping rápido (HEAD)`** (que consulta `?wsdl` e faz fallback automático para `POST` SOAP 1.2 se o servidor responder `500`/`501`).
 - **Latência decomposta de verdade:** cada consulta registra `connect_ms` (DNS + TCP) e `tls_ms` (handshake TLS mTLS) medidos dentro da conexão do urllib3, além de latência total e TTFB. Quando a sessão reaproveita a conexão *keep-alive* não há handshake, e a amostra é marcada como `conn_reused` (exibida como "keep-alive" na interface e exportada no CSV).
 - **Persistência em SQLite (WAL):** histórico em `data/sefaztaon.db` com retenção configurável (`RETENTION_RAW_DAYS=30`) e zero dados sensíveis gravados.
@@ -56,12 +57,12 @@ Logs: `journalctl -u sefaztaon -f` · Configuração: `/etc/sefaztaon.env` · Ba
 
 ### 3. Certificado pela web
 
-Abra o site, expanda **Certificado digital (A1)**, selecione o `.pfx`/`.p12`, digite a senha e clique em **Anexar certificado**:
+Abra o site, expanda **Certificado digital (A1)**, selecione o `.pfx`/`.p12`, digite a senha e clique em **Anexar certificado**. Isso é feito uma vez só:
 
-- O PFX e a senha são usados **uma vez** para abrir o certificado na **memória** do servidor e descartados; nada vai para disco, cookie, `localStorage` ou `sessionStorage`. Os campos do formulário são limpos no envio.
-- O navegador recebe um token de sessão (só numa variável JS) e manda *heartbeats* enquanto a página estiver aberta.
-- **Ao sair/fechar a página** um `sendBeacon` encerra a sessão e o certificado é apagado da memória na hora. Se o beacon se perder, o certificado expira quando os heartbeats param por `CERT_SESSION_TTL` segundos (padrão 150).
-- Só um certificado por vez: enquanto alguém estiver com um certificado ativo, os demais visitantes veem o painel em modo leitura.
+- A senha abre o PFX e é **descartada**. O certificado é regravado sem senha e salvo no **cofre cifrado** do servidor (`/var/lib/sefaztaon/cert.enc`, AES-256-GCM). A chave mestra fica em `/etc/sefaztaon/master.key` (só root lê), e o systemd a entrega ao processo via `LoadCredential`.
+- A coleta continua **24 h com a página fechada** e volta sozinha depois de reiniciar o serviço ou a VM.
+- Quem anexa recebe um **token de administração**, guardado no `localStorage` daquele navegador. Só esse token troca (**Trocar certificado**) ou remove (**Remover certificado**) o A1; os demais visitantes veem o painel em modo leitura. O servidor guarda só o SHA-256 do token. O PFX e a senha nunca ficam no navegador.
+- Perdeu o navegador que anexou? Na VM: `cd /opt/sefaztaon && sudo -u sefaztaon venv/bin/python -m monitor.certctl --vault /var/lib/sefaztaon/cert.enc remove --yes && sudo systemctl restart sefaztaon`. Depois, anexe de novo pela página.
 - Upload limitado a 64 KB e a 5 tentativas por minuto por IP.
 
 ## Como rodar localmente
@@ -134,10 +135,10 @@ Você pode escolher quais documentos monitorar em runtime na interface ou via `M
 ## Segurança do certificado
 
 - **Nenhum certificado vem no repositório.** O `.gitignore` bloqueia `*.pfx`, `*.p12`, `*.pem`, `*.key`, `*.enc`, `*.cred` e `data/` (exceto as ACs Raiz públicas da ICP-Brasil).
-- **Cofre cifrado:** `python -m monitor.certctl import` abre o PFX com a senha uma única vez e grava `cert.enc` com **AES-256-GCM** (nonce aleatório, AAD de versão, permissão `600`). **A senha do PFX não é armazenada.**
+- **Cofre cifrado:** o anexo pela página (ou `python -m monitor.certctl import`) abre o PFX com a senha uma única vez e grava `cert.enc` com **AES-256-GCM** (nonce aleatório, AAD de versão, permissão `600`). **A senha do PFX não é armazenada.**
 - **Chave mestra fora do cofre:** fornecida via `SEFAZTAON_MASTER_KEY`, `SEFAZTAON_MASTER_KEY_FILE` ou credencial do systemd (`$CREDENTIALS_DIRECTORY/sefaztaon-master-key`).
 - **Uso em memória:** o certificado é carregado na partida e vive só na memória do processo. No Linux, o `SSLContext` é montado via `memfd` (arquivo só em RAM); em outros sistemas, via arquivo temporário cifrado com senha descartável e removido no `finally`.
-- **Certificado pela web só em memória:** ver [Certificado pela web](#3-certificado-pela-web). A única rota de escrita é a da sessão do certificado (`/api/v1/session/*`); não há rotas para alterar configurações ou disparar consultas.
+- **Certificado pela web:** ver [Certificado pela web](#3-certificado-pela-web). As únicas rotas de escrita são `POST`/`DELETE /api/v1/certificate`, protegidas pelo token de administração; não há rotas para alterar configurações ou disparar consultas.
 - **CORS restrito:** só as origens em `CORS_ORIGINS` podem chamar a API pelo navegador.
 - **Sem dados do titular em público:** a API expõe só a validade do certificado (`loaded`, `not_after`, `days_left`, `expiring_soon`, `expired`). Razão social, CNPJ e emissor aparecem apenas no `certctl info`, no terminal.
 - **Proteção do serviço:** micro-cache de 5 s nas respostas GET, exportação CSV limitada a uma UF e 7 dias, CSP sem scripts de terceiros e cabeçalhos de segurança em todas as respostas.
@@ -162,7 +163,6 @@ Os contextos TLS fixam **TLS 1.2** (`minimum_version = maximum_version = TLSv1_2
 |---|---|---|
 | `MONITOR_HOST` / `MONITOR_PORT` | `127.0.0.1` / `8000` | Endereço do servidor web (atrás do Caddy fica em `127.0.0.1:8000`; também aceita `$PORT` de PaaS) |
 | `CORS_ORIGINS` | – | Origens do front autorizadas (ex.: `https://usuario.github.io`) |
-| `CERT_SESSION_TTL` | `150` | Segundos sem heartbeat até descartar o certificado anexado pela web |
 | `KEEPALIVE_URL` | – | URL pública pingada pelo keep-alive (vazio = desligado; no Render usa `RENDER_EXTERNAL_URL`) |
 | `KEEPALIVE_MIN_S` / `KEEPALIVE_MAX_S` | `600` / `840` | Intervalo aleatório do keep-alive (10–14 min) |
 | `SEFAZTAON_MASTER_KEY` | – | Chave mestra do cofre (base64, 32 bytes), para uso local |
