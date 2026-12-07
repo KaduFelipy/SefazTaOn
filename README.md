@@ -9,8 +9,8 @@ Monitor nacional de disponibilidade e latência dos serviços fiscais da SEFAZ p
 ## Principais recursos
 
 - **Mapa geográfico oficial do Brasil (SVG + GeoJSON do IBGE):** polígonos reais das 27 UFs preenchidos pelo status da conexão, com sigla, latência atual, tooltip detalhado, destaque por autorizador e navegação por teclado.
-- **Painel operacional público e somente leitura:** seletor de documento (`NF-e`, `NFC-e`, `CT-e`), visão em mapa / tabela / autorizadores, resumo da UF selecionada (última latência, média 24h, P95 24h, disponibilidade 24h e último `cStat`/`xMotivo`), ranking de latência P95, gráfico temporal (Chart.js servido localmente) e tabela de últimas consultas e exportação CSV.
-- **Seções secundárias recolhíveis:** `Incidentes recentes`, `Certificado digital (A1)` (só a validade) e `Configuração da coleta` (só leitura) ao final da página.
+- **Painel operacional público:** seletor de documento (`NF-e`, `NFC-e`, `CT-e`), visão em mapa / tabela / autorizadores, resumo da UF selecionada (última latência, média 24h, P95 24h, disponibilidade 24h e último `cStat`/`xMotivo`), ranking de latência P95, gráfico temporal (Chart.js servido localmente) e tabela de últimas consultas e exportação CSV.
+- **Seções secundárias recolhíveis:** `Incidentes recentes`, `Certificado digital (A1)` (anexo do A1 pela web e validade) e `Configuração da coleta` (só leitura) ao final da página.
 - **Coleta estável e respeitosa às SEFAZ:**
   - Sessão `requests.Session()` **dedicada por estado** com reutilização `keep-alive` e execução sequencial por sessão (`MONITOR_MAX_PER_HOST=1`).
   - Espalhamento determinístico (*staggering*) no intervalo, *backoff* exponencial em falhas consecutivas e pausa automática de 1h em caso de `cStat 656` (Consumo Indevido).
@@ -18,29 +18,41 @@ Monitor nacional de disponibilidade e latência dos serviços fiscais da SEFAZ p
 - **Latência decomposta de verdade:** cada consulta registra `connect_ms` (DNS + TCP) e `tls_ms` (handshake TLS mTLS) medidos dentro da conexão do urllib3, além de latência total e TTFB. Quando a sessão reaproveita a conexão *keep-alive* não há handshake, e a amostra é marcada como `conn_reused` (exibida como "keep-alive" na interface e exportada no CSV).
 - **Persistência em SQLite (WAL):** histórico em `data/sefaztaon.db` com retenção configurável (`RETENTION_RAW_DAYS=30`) e zero dados sensíveis gravados.
 
-## Deploy: front no GitHub Pages + API no Render
+## Deploy: front no GitHub Pages + API na Oracle Cloud (Brasil)
+
+- **Front:** https://kadufelipy.github.io/SefazTaOn/
+- **API:** https://157-151-27-176.sslip.io (VM Oracle Cloud *Always Free* em Vinhedo/SP)
 
 ```
-GitHub Pages (frontend/)  ──fetch/CORS──>  Render (main.py: API + coletor)  ──mTLS──>  SEFAZ
+GitHub Pages (frontend/)  ──fetch/CORS──>  VM Oracle (Caddy HTTPS → main.py: API + coletor)  ──mTLS──>  SEFAZ
 ```
 
-### 1. Back-end no Render
+O coletor roda no Brasil de propósito: a latência medida tem que refletir o caminho que um emissor brasileiro usa. Rodando nos EUA, cada consulta somava ~100+ ms de ida e volta; da VM em Vinhedo o TCP até SVRS/PR/SVAN fica em ~15 ms.
 
-1. No Render: **New → Blueprint** e selecione este repositório (usa o `render.yaml`).
-2. Preencha a variável `CORS_ORIGINS` com a origem do Pages, **sem caminho e sem barra final**: `https://<seu-usuario>.github.io`.
-3. Anote a URL pública do serviço (ex.: `https://sefaztaon.onrender.com`).
+### 1. Back-end numa VM Oracle Cloud
 
-**Ociosidade:** o plano gratuito desliga o serviço após ~15 min sem tráfego. O próprio back-end faz um `GET /api/v1/health` na sua URL pública (`RENDER_EXTERNAL_URL`, definida pelo Render) em intervalos **aleatórios entre 10 e 14 min** (`KEEPALIVE_MIN_S` / `KEEPALIVE_MAX_S`), o que mantém o serviço acordado.
+1. Crie uma instância **Ubuntu 24.04** (shape *Always Free* `VM.Standard.A1.Flex` ou `VM.Standard.E2.1.Micro`) numa região brasileira, com sua chave SSH pública.
+2. Atribua um **IP público reservado** (VNIC → *IP administration* → *Edit* → *Reserved public IP*), para o endereço não mudar se a VM for parada.
+3. Na *Security List* da VCN, libere entrada TCP **80** e **443** de `0.0.0.0/0`.
+4. Na VM:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/KaduFelipy/SefazTaOn/main/deploy/oracle/setup.sh -o setup.sh
+   sudo CORS_ORIGINS=https://<seu-usuario>.github.io bash setup.sh
+   ```
+   O script instala Python, o app e um serviço `systemd` endurecido (sem core dump, só `/var/lib/sefaztaon` gravável), cria swap, libera 80/443 no `iptables` da imagem e sobe o **Caddy** com HTTPS automático (Let's Encrypt) em `https://<ip-com-hífens>.sslip.io` — sem precisar de domínio.
+5. Para atualizar depois de um push: `sudo bash /opt/sefaztaon/deploy/oracle/update.sh`.
 
-> O disco do plano gratuito é efêmero: o histórico SQLite recomeça a cada deploy/reinício.
+Logs: `journalctl -u sefaztaon -f` · Configuração: `/etc/sefaztaon.env` · Banco: `/var/lib/sefaztaon/`.
+
+**Ociosidade:** a VM fica ligada 24/7, então não há hibernação. Para hospedagens que dormem sem tráfego (planos gratuitos de PaaS), defina `KEEPALIVE_URL` com a URL pública da API: o back-end se auto-pinga em intervalos **aleatórios entre 10 e 14 min** (`KEEPALIVE_MIN_S` / `KEEPALIVE_MAX_S`).
 
 ### 2. Front no GitHub Pages
 
 1. **Settings → Pages → Source: GitHub Actions.**
-2. **Settings → Secrets and variables → Actions → Variables:** crie `SEFAZTAON_API_URL` com a URL do Render.
+2. **Settings → Secrets and variables → Actions → Variables:** crie `SEFAZTAON_API_URL` com a URL da API (ex.: `https://157-151-27-176.sslip.io`).
 3. Faça push na `main` (ou rode o workflow *Deploy do front no GitHub Pages* manualmente). O workflow gera `frontend/static/config.js` apontando para a API e publica a pasta `frontend/`.
 
-> Se usar um domínio próprio para a API (fora de `*.onrender.com`), inclua-o no `connect-src` do `<meta http-equiv="Content-Security-Policy">` em `frontend/index.html`.
+> Se usar um domínio próprio para a API (fora de `*.sslip.io`), inclua-o no `connect-src` do `<meta http-equiv="Content-Security-Policy">` em `frontend/index.html`.
 
 ### 3. Certificado pela web
 
@@ -105,6 +117,7 @@ O cofre local (`monitor.certctl`: `import`, `info`, `remove`) continua disponív
 | `main.py` | Flask: API somente leitura, front e carga do certificado do cofre |
 | `monitor/` | Coletor (catálogos, cliente SOAP mTLS, agendador, estados, SQLite, cofre, `certctl`) |
 | `frontend/` | Front estático (`index.html`, `static/`), publicado no GitHub Pages e também servido pelo Flask localmente |
+| `deploy/oracle/` | Instalação na VM (`setup.sh`, `update.sh`, unidade `systemd`) |
 | `scripts/` | Atualização das ACs Raiz ICP-Brasil e do mapa GeoJSON do IBGE |
 | `tests/` | Testes com servidor SOAP mTLS fake |
 
@@ -147,10 +160,10 @@ Os contextos TLS fixam **TLS 1.2** (`minimum_version = maximum_version = TLSv1_2
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `MONITOR_HOST` / `MONITOR_PORT` | `127.0.0.1` / `8000` | Endereço do servidor web (no Render: `0.0.0.0` / `$PORT`) |
+| `MONITOR_HOST` / `MONITOR_PORT` | `127.0.0.1` / `8000` | Endereço do servidor web (atrás do Caddy fica em `127.0.0.1:8000`; também aceita `$PORT` de PaaS) |
 | `CORS_ORIGINS` | – | Origens do front autorizadas (ex.: `https://usuario.github.io`) |
 | `CERT_SESSION_TTL` | `150` | Segundos sem heartbeat até descartar o certificado anexado pela web |
-| `KEEPALIVE_URL` | `$RENDER_EXTERNAL_URL` | URL pública pingada pelo keep-alive (vazio = desligado) |
+| `KEEPALIVE_URL` | – | URL pública pingada pelo keep-alive (vazio = desligado; no Render usa `RENDER_EXTERNAL_URL`) |
 | `KEEPALIVE_MIN_S` / `KEEPALIVE_MAX_S` | `600` / `840` | Intervalo aleatório do keep-alive (10–14 min) |
 | `SEFAZTAON_MASTER_KEY` | – | Chave mestra do cofre (base64, 32 bytes), para uso local |
 | `SEFAZTAON_MASTER_KEY_FILE` | – | Arquivo com a chave mestra (alternativa à variável acima) |

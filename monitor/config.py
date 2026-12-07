@@ -30,7 +30,7 @@ CORS_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("CORS_ORIGINS", ""
 CERT_SESSION_TTL = max(30.0, float(os.environ.get("CERT_SESSION_TTL", "150")))
 CERT_UPLOAD_MAX_BYTES = 64 * 1024
 
-# Keep-alive (plano gratuito do Render): ping aleatório entre MIN e MAX segundos.
+# Keep-alive (PaaS que hibernam, ex.: Render free): ping aleatório entre MIN e MAX segundos.
 KEEPALIVE_URL = os.environ.get("KEEPALIVE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or None
 KEEPALIVE_MIN_S = float(os.environ.get("KEEPALIVE_MIN_S", "600"))   # 10 min
 KEEPALIVE_MAX_S = float(os.environ.get("KEEPALIVE_MAX_S", "840"))   # 14 min

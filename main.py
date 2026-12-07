@@ -110,7 +110,7 @@ def create_app(
             return key, cats[key]
         return None, None
 
-    # --- Limite de corpo e CORS (front no GitHub Pages, API no Render) ---
+    # --- Limite de corpo e CORS (front no GitHub Pages, API na Oracle Cloud) ---
     allowed_origins = set(config.CORS_ORIGINS)
 
     @app.before_request

@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Aponta o front para a API no Render
+      - name: Aponta o front para a API
         env:
           API_URL: ${{ vars.SEFAZTAON_API_URL }}
         run: |

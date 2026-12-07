@@ -1,4 +1,4 @@
-"""Keep-alive para o plano gratuito do Render.
+"""Keep-alive para hospedagens que hibernam sem tráfego (ex.: plano gratuito do Render).
 
 O Render desliga o serviço após ~15 min sem tráfego de entrada. Este thread
 faz um GET na URL pública do próprio serviço em intervalos ALEATÓRIOS entre
