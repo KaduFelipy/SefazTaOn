@@ -42,6 +42,7 @@ O coletor roda no Brasil de propósito: a latência medida tem que refletir o ca
    ```
    O script instala Python, o app e um serviço `systemd` endurecido (sem core dump, só `/var/lib/sefaztaon` gravável), cria swap, libera 80/443 no `iptables` da imagem e sobe o **Caddy** com HTTPS automático (Let's Encrypt) em `https://<ip-com-hífens>.sslip.io` — sem precisar de domínio.
 5. Para atualizar depois de um push: `sudo bash /opt/sefaztaon/deploy/oracle/update.sh`.
+6. Endureça a VM: `sudo bash /opt/sefaztaon/deploy/oracle/harden.sh`. Ele atualiza o sistema e liga as atualizações de segurança automáticas (reboot às 04:00 quando precisar), deixa o SSH só com chave, sem root e sem túneis, instala o fail2ban, desliga o `rpcbind` e ajusta o `sysctl`. O serviço do app roda sem privilégios, com filtro de syscalls e só `/var/lib/sefaztaon` gravável (`systemd-analyze security sefaztaon`: 1.3 OK).
 
 Logs: `journalctl -u sefaztaon -f` · Configuração: `/etc/sefaztaon.env` · Banco: `/var/lib/sefaztaon/`.
 
