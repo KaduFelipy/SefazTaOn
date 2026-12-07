@@ -1,5 +1,8 @@
 (() => {
   const $ = (id) => document.getElementById(id);
+  // Base da API (vazia = mesma origem). Definida em static/config.js.
+  const API = String(window.SEFAZTAON_API_BASE || "").replace(/\/+$/, "");
+  const api = (path) => `${API}${path}`;
   const REFRESH_MS = 15_000;
   const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -46,11 +49,13 @@
     SC: [10, 4],
   };
 
-  // Estado único de navegação (lido da URL: /uf/SP?doc=CTe)
+  // Estado único de navegação (lido da URL: ?uf=SP&doc=CTe; aceita também /uf/SP)
   const VALID_DOCS = { nfe: "NFe", nfce: "NFCe", cte: "CTe" };
-  const pathUf = /^\/uf\/([a-z]{2})\/?$/i.exec(location.pathname)?.[1];
-  let selectedUf = (pathUf || "PR").toUpperCase();
-  let selectedDoc = VALID_DOCS[(new URLSearchParams(location.search).get("doc") || "").toLowerCase()] || "NFe";
+  const urlParams = new URLSearchParams(location.search);
+  const pathUf = /\/uf\/([a-z]{2})\/?$/i.exec(location.pathname)?.[1];
+  const queryUf = /^[a-z]{2}$/i.test(urlParams.get("uf") || "") ? urlParams.get("uf") : null;
+  let selectedUf = (queryUf || pathUf || "PR").toUpperCase();
+  let selectedDoc = VALID_DOCS[(urlParams.get("doc") || "").toLowerCase()] || "NFe";
   let currentWindow = "24h";
   let compareUf = "";
   let filterAuth = "";
@@ -170,7 +175,7 @@
   async function initBrazilMap() {
     const svg = $("brazil-svg");
     try {
-      const resp = await fetch("/static/maps/brazil-states.geojson");
+      const resp = await fetch("static/maps/brazil-states.geojson");
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const geo = await resp.json();
 
@@ -593,11 +598,13 @@
     const c = ov.certificate;
     const certPill = $("cert-pill");
     const certText = $("cert-pill-text");
+    certBusyElsewhere = Boolean(c && ov.cert_session_active && !sessionToken);
+    renderCertForm();
     if (!c) {
       certPill.className = "chip chip-err chip-btn";
       certText.textContent = "Certificado ausente";
-      certPill.title = "O monitor está sem certificado: as consultas estão pausadas";
-      $("cert-acc-summary").textContent = "Nenhum certificado carregado no servidor";
+      certPill.title = "Sem certificado: anexe um A1 para iniciar a coleta";
+      $("cert-acc-summary").textContent = "Nenhum certificado anexado";
       $("cert-status").textContent = "Ausente: coleta pausada";
       $("cert-valid-until").textContent = "–";
       $("cert-days-left").textContent = "–";
@@ -607,7 +614,8 @@
       certText.textContent = c.expiring_soon ? `Vence em ${c.days_left}d` : "Certificado válido";
       certPill.title = `Certificado A1 válido até ${until}`;
       $("cert-acc-summary").textContent = `Válido até ${until} · ${c.days_left} dias restantes`;
-      $("cert-status").textContent = c.expiring_soon ? "Válido (vence em breve)" : "Válido";
+      const owner = sessionToken ? " · anexado por você" : (ov.cert_session_active ? " · em uso por outra sessão" : "");
+      $("cert-status").textContent = (c.expiring_soon ? "Válido (vence em breve)" : "Válido") + owner;
       $("cert-valid-until").textContent = until;
       $("cert-days-left").textContent = String(c.days_left);
     }
@@ -714,8 +722,8 @@
       if (compareUf && compareUf !== selectedUf) qs.append("uf", compareUf);
 
       const [det, ser] = await Promise.all([
-        fetch(`/api/v1/ufs/${selectedUf}?doc=${encodeURIComponent(selectedDoc)}`, { signal }).then((r) => r.json()),
-        fetch(`/api/v1/series?${qs.toString()}`, { signal }).then((r) => r.json()),
+        fetch(api(`/api/v1/ufs/${selectedUf}?doc=${encodeURIComponent(selectedDoc)}`), { signal }).then((r) => r.json()),
+        fetch(api(`/api/v1/series?${qs.toString()}`), { signal }).then((r) => r.json()),
       ]);
       if (seq !== detailSeq || det.error) return;
 
@@ -732,7 +740,7 @@
       $("detail-sub").textContent =
         `${det.uf.nome} (${det.uf.sigla}) · cUF ${det.uf.cuf} · Autorizador: ${det.uf.autorizador} · Contingência: ${contText}`
         + (det.target ? ` · ${det.target.url}` : "");
-      $("btn-export").href = `/api/v1/export.csv?doc=${encodeURIComponent(selectedDoc)}&uf=${det.uf.sigla}&days=7`;
+      $("btn-export").href = api(`/api/v1/export.csv?doc=${encodeURIComponent(selectedDoc)}&uf=${det.uf.sigla}&days=7`);
 
       const samples = det.samples || [];
       const last = samples[samples.length - 1];
@@ -812,7 +820,7 @@
     overviewAbort = new AbortController();
 
     try {
-      const r = await fetch(`/api/v1/overview?doc=${encodeURIComponent(selectedDoc)}`, { signal: overviewAbort.signal });
+      const r = await fetch(api(`/api/v1/overview?doc=${encodeURIComponent(selectedDoc)}`), { signal: overviewAbort.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const ov = await r.json();
       if (seq !== overviewSeq) return;
@@ -823,10 +831,17 @@
     }
   }
 
+  function syncUrl() {
+    const qs = `?uf=${selectedUf}&doc=${encodeURIComponent(selectedDoc)}`;
+    // Mantém o diretório atual (no GitHub Pages o site fica em /<repo>/).
+    const base = location.pathname.replace(/\/uf\/[a-z]{2}\/?$/i, "/").replace(/[^/]*$/, "");
+    history.replaceState(null, "", `${base}${qs}`);
+  }
+
   function selectUf(uf) {
     selectedUf = uf.toUpperCase();
     $("sel-uf").value = selectedUf;
-    history.replaceState(null, "", `/uf/${selectedUf}?doc=${encodeURIComponent(selectedDoc)}`);
+    syncUrl();
     if (lastOverview) {
       updateMapColors(lastOverview);
       renderRanking(lastOverview);
@@ -838,7 +853,7 @@
     if (doc === selectedDoc) return;
     selectedDoc = doc;
     filterAuth = "";
-    history.replaceState(null, "", `/uf/${selectedUf}?doc=${encodeURIComponent(selectedDoc)}`);
+    syncUrl();
     refreshAll();
   }
 
@@ -916,6 +931,117 @@
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") refreshAll();
+  });
+
+  // --- Certificado anexado pela web ---
+  // O token da sessão vive só nesta variável: não vai para cookie, localStorage
+  // nem sessionStorage. Ao sair da página ele some e o servidor descarta o A1.
+  let sessionToken = null;
+  let heartbeatTimer = null;
+  let certBusyElsewhere = false;
+
+  function setCertMsg(text, kind) {
+    const el = $("cert-msg");
+    el.textContent = text || "";
+    el.className = `msg${kind ? ` ${kind}` : ""}`;
+  }
+
+  function renderCertForm() {
+    const mine = Boolean(sessionToken);
+    $("cert-file").disabled = mine || certBusyElsewhere;
+    $("cert-password").disabled = mine || certBusyElsewhere;
+    $("btn-cert-attach").hidden = mine;
+    $("btn-cert-attach").disabled = certBusyElsewhere;
+    $("btn-cert-remove").hidden = !mine;
+    const busyMsg = "Outro usuário está com um certificado ativo. Aguarde ele sair da página.";
+    if (certBusyElsewhere && !mine) {
+      setCertMsg(busyMsg, "");
+    } else if ($("cert-msg").textContent === busyMsg) {
+      setCertMsg("", "");
+    }
+  }
+
+  function endSession(message, kind) {
+    sessionToken = null;
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+    renderCertForm();
+    if (message) setCertMsg(message, kind);
+  }
+
+  async function sendHeartbeat() {
+    if (!sessionToken) return;
+    try {
+      const r = await fetch(api("/api/v1/session/heartbeat"), {
+        method: "POST",
+        headers: { "X-Session-Token": sessionToken },
+        cache: "no-store",
+      });
+      if (r.status === 401) {
+        endSession("A sessão do certificado expirou. Anexe novamente para retomar a coleta.", "error");
+        refreshAll();
+      }
+    } catch (_) {
+      // rede instável: tenta de novo no próximo ciclo (o servidor tolera alguns perdidos)
+    }
+  }
+
+  $("cert-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fileInput = $("cert-file");
+    const pwdInput = $("cert-password");
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) {
+      setCertMsg("Selecione o arquivo .pfx/.p12.", "error");
+      return;
+    }
+    const btn = $("btn-cert-attach");
+    btn.disabled = true;
+    setCertMsg("Validando certificado…", "");
+    let body = new FormData();
+    body.append("pfx", file);
+    body.append("password", pwdInput.value);
+    // Limpa os campos imediatamente: o navegador não guarda arquivo nem senha.
+    pwdInput.value = "";
+    fileInput.value = "";
+    try {
+      const r = await fetch(api("/api/v1/session/certificate"), { method: "POST", body, cache: "no-store" });
+      body = null;
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setCertMsg(data.error || `Falha ao anexar (HTTP ${r.status}).`, "error");
+        return;
+      }
+      sessionToken = data.token;
+      const every = Math.max(10, Number(data.heartbeat_s) || 30) * 1000;
+      heartbeatTimer = setInterval(sendHeartbeat, every);
+      setCertMsg("Certificado anexado. A coleta começa em instantes e para quando você sair da página.", "ok");
+      renderCertForm();
+      refreshAll();
+    } catch (e) {
+      setCertMsg("Não foi possível falar com o servidor. Ele pode estar acordando; tente de novo em alguns segundos.", "error");
+    } finally {
+      body = null;
+      btn.disabled = certBusyElsewhere;
+    }
+  });
+
+  $("btn-cert-remove").addEventListener("click", async () => {
+    const token = sessionToken;
+    if (!token) return;
+    endSession("Certificado removido da memória do servidor.", "ok");
+    try {
+      await fetch(api("/api/v1/session"), { method: "DELETE", headers: { "X-Session-Token": token } });
+    } catch (_) { /* o servidor expira sozinho por falta de heartbeat */ }
+    refreshAll();
+  });
+
+  // Ao sair/fechar a página o servidor descarta o certificado na hora.
+  window.addEventListener("pagehide", () => {
+    if (!sessionToken) return;
+    const blob = new Blob([sessionToken], { type: "text/plain" });
+    navigator.sendBeacon(api("/api/v1/session/end"), blob);
+    endSession("", "");
   });
 
   // Inicialização

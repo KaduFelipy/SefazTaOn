@@ -18,8 +18,22 @@ def _csv(name: str) -> list[str]:
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-HOST = os.environ.get("MONITOR_HOST", "127.0.0.1")
-PORT = int(os.environ.get("MONITOR_PORT", "8000"))
+# No Render, PORT é injetada pela plataforma e o bind precisa ser 0.0.0.0.
+HOST = os.environ.get("MONITOR_HOST") or ("0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1")
+PORT = int(os.environ.get("MONITOR_PORT") or os.environ.get("PORT") or "8000")
+
+# Origens autorizadas a chamar a API (front no GitHub Pages), separadas por vírgula.
+# Ex.: CORS_ORIGINS=https://usuario.github.io
+CORS_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+
+# Certificado anexado pela web: descartado se o navegador parar de mandar heartbeat.
+CERT_SESSION_TTL = max(30.0, float(os.environ.get("CERT_SESSION_TTL", "150")))
+CERT_UPLOAD_MAX_BYTES = 64 * 1024
+
+# Keep-alive (plano gratuito do Render): ping aleatório entre MIN e MAX segundos.
+KEEPALIVE_URL = os.environ.get("KEEPALIVE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or None
+KEEPALIVE_MIN_S = float(os.environ.get("KEEPALIVE_MIN_S", "600"))   # 10 min
+KEEPALIVE_MAX_S = float(os.environ.get("KEEPALIVE_MAX_S", "840"))   # 14 min
 
 INTERVAL_SECONDS = max(15, int(os.environ.get("MONITOR_INTERVAL", "60")))
 REQUEST_TIMEOUT = float(os.environ.get("MONITOR_TIMEOUT", "30"))

@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SefazTaOn · Monitor Nacional SEFAZ</title>
   <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.onrender.com http://127.0.0.1:8000 http://localhost:8000; form-action 'none'; base-uri 'self'">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
 
@@ -272,7 +273,7 @@
           <span>Comparar:</span>
           <select id="sel-compare"><option value="">Nenhum</option></select>
         </label>
-        <a id="btn-export" class="btn-outline" href="/api/v1/export.csv?doc=NFe&uf=PR&days=7">CSV</a>
+        <a id="btn-export" class="btn-outline" href="#">CSV</a>
       </div>
     </div>
 
@@ -336,9 +337,27 @@
         <div><dt>Válido até</dt><dd id="cert-valid-until">–</dd></div>
         <div><dt>Dias restantes</dt><dd id="cert-days-left" class="num">–</dd></div>
       </dl>
+      <form id="cert-form" autocomplete="off" novalidate>
+        <div class="form-grid-2">
+        <label>
+          <span>Arquivo A1 (.pfx / .p12)</span>
+          <input type="file" id="cert-file" accept=".pfx,.p12,application/x-pkcs12" required>
+        </label>
+        <label>
+          <span>Senha do certificado</span>
+          <input type="password" id="cert-password" autocomplete="off" spellcheck="false">
+        </label>
+        </div>
+        <div class="actions">
+          <button type="submit" id="btn-cert-attach" class="btn-primary">Anexar certificado</button>
+          <button type="button" id="btn-cert-remove" class="btn-danger" hidden>Remover certificado</button>
+        </div>
+        <p id="cert-msg" class="msg" role="status" aria-live="polite"></p>
+      </form>
       <p class="hint">
-        O certificado é instalado pelo administrador diretamente no servidor e fica cifrado (AES-256-GCM).
-        Ele nunca é enviado ao navegador, e os dados do titular não são exibidos publicamente.
+        O certificado e a senha são usados só para abrir o A1 na memória do servidor: nada é gravado em disco,
+        nem no navegador. Ao fechar ou sair desta página o certificado é descartado e a coleta pausa.
+        Os dados do titular não são exibidos publicamente.
       </p>
     </div>
   </section>
@@ -370,7 +389,8 @@
   </section>
 </main>
 
-<script src="/static/vendor/chart.umd.js"></script>
-<script src="/static/app.js"></script>
+<script src="static/config.js"></script>
+<script src="static/vendor/chart.umd.js"></script>
+<script src="static/app.js"></script>
 </body>
 </html>

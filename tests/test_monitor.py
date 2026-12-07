@@ -310,16 +310,120 @@ class IntegrationMTLSTests(unittest.TestCase):
             self.assertIn("-7d.csv", r_csv.headers["Content-Disposition"])
 
             # 9. Front estático servido sem template e sem CDN externo
-            with client.get("/uf/SP?doc=CTe") as page:
+            with client.get("/uf/SP?doc=CTe") as redir:
+                self.assertEqual(redir.status_code, 302)
+                self.assertIn("/?uf=SP&doc=CTe", redir.headers["Location"])
+            with client.get("/?uf=SP&doc=CTe") as page:
                 self.assertEqual(page.status_code, 200)
                 html = page.get_data(as_text=True)
-            self.assertIn("/static/vendor/chart.umd.js", html)
+            self.assertIn('src="static/vendor/chart.umd.js"', html)
+            self.assertIn('src="static/config.js"', html)
             self.assertNotIn("cdn.jsdelivr", html)
             self.assertNotIn("{{", html)
             with client.get("/static/vendor/chart.umd.js") as js:
                 self.assertEqual(js.status_code, 200)
         finally:
             ext["storage"].stop()
+
+
+    def test_web_certificate_session_lives_only_while_page_is_open(self):
+        app = create_app(
+            catalogs=self._fake_catalogs(),
+            db_path=self.tmp / "web.db",
+            ca_override=self.pki["ca_pem"],
+            start_background=False,
+            api_cache_ttl=0,
+        )
+        ext = app.extensions["sefaztaon"]
+        ext["storage"].start()
+        origin = "https://exemplo.github.io"
+        try:
+            with mock.patch.object(main_module.config, "CORS_ORIGINS", [origin]):
+                app_cors = create_app(catalogs=self._fake_catalogs(), db_path=self.tmp / "cors.db",
+                                      start_background=False, api_cache_ttl=0)
+            r = app_cors.test_client().get("/api/v1/health", headers={"Origin": origin})
+            self.assertEqual(r.headers.get("Access-Control-Allow-Origin"), origin)
+            r = app_cors.test_client().get("/api/v1/health", headers={"Origin": "https://malicioso.example"})
+            self.assertIsNone(r.headers.get("Access-Control-Allow-Origin"))
+
+            client = app.test_client()
+            pfx = self.pki["client_pfx"]
+            pwd = self.pki["client_password"]
+
+            def upload(password, ip):
+                return client.post(
+                    "/api/v1/session/certificate",
+                    data={"pfx": (io.BytesIO(pfx), "cert.pfx"), "password": password},
+                    content_type="multipart/form-data",
+                    headers={"X-Forwarded-For": ip},
+                )
+
+            # Senha errada: erro genérico, nada carregado
+            r = upload("errada", "10.0.0.1")
+            self.assertEqual(r.status_code, 400)
+            self.assertIsNone(ext["store"].material())
+
+            # Upload válido: token devolvido, senha nunca ecoada
+            r = upload(pwd, "10.0.0.2")
+            self.assertEqual(r.status_code, 200)
+            body = r.get_json()
+            token = body["token"]
+            self.assertNotIn(pwd, r.get_data(as_text=True))
+            self.assertTrue(body["certificate"]["loaded"])
+            ov = client.get("/api/v1/overview?doc=NFe").get_json()
+            self.assertTrue(ov["cert_session_active"])
+
+            # Segunda sessão é recusada enquanto a primeira estiver aberta
+            self.assertEqual(upload(pwd, "10.0.0.3").status_code, 409)
+
+            # Heartbeat só com o token certo
+            self.assertEqual(client.post("/api/v1/session/heartbeat",
+                                         headers={"X-Session-Token": token}).status_code, 200)
+            self.assertEqual(client.post("/api/v1/session/heartbeat",
+                                         headers={"X-Session-Token": "x"}).status_code, 401)
+
+            # Beacon ao sair da página com token errado não derruba a sessão
+            client.post("/api/v1/session/end", data="errado", content_type="text/plain")
+            self.assertIsNotNone(ext["store"].material())
+            # Beacon com o token certo descarta o certificado da memória
+            r = client.post("/api/v1/session/end", data=token, content_type="text/plain")
+            self.assertEqual(r.status_code, 204)
+            self.assertIsNone(ext["store"].material())
+            ov = client.get("/api/v1/overview?doc=NFe").get_json()
+            self.assertIsNone(ov["certificate"])
+            self.assertFalse(ov["cert_session_active"])
+
+            # Sem heartbeat por mais que o TTL, o certificado expira sozinho
+            r = upload(pwd, "10.0.0.4")
+            self.assertEqual(r.status_code, 200)
+            ws = ext["web_session"]
+            ws._last_seen -= ws.ttl + 1
+            self.assertTrue(ws.expire_if_idle())
+            self.assertIsNone(ext["store"].material())
+            self.assertEqual(client.post("/api/v1/session/heartbeat",
+                                         headers={"X-Session-Token": r.get_json()["token"]}).status_code, 401)
+
+            # Rate limit por IP
+            codes = [upload("errada", "10.0.0.9").status_code for _ in range(6)]
+            self.assertEqual(codes[-1], 429)
+
+            # Rotas sem upload continuam sem aceitar corpo grande
+            r = client.post("/api/v1/session/heartbeat", data="x" * 4096,
+                            headers={"X-Session-Token": "x"}, content_type="text/plain")
+            self.assertEqual(r.status_code, 413)
+        finally:
+            ext["storage"].stop()
+
+
+class KeepAliveTests(unittest.TestCase):
+    def test_random_interval_between_10_and_14_minutes(self):
+        from monitor.keepalive import KeepAlive
+        ka = KeepAlive("https://exemplo.onrender.com/")
+        self.assertEqual(ka.url, "https://exemplo.onrender.com/api/v1/health")
+        delays = [ka.next_delay() for _ in range(500)]
+        self.assertTrue(all(600 <= d <= 840 for d in delays))
+        self.assertGreater(max(delays) - min(delays), 60)
+        self.assertFalse(KeepAlive(None).start())
 
 
 class CertVaultTests(unittest.TestCase):

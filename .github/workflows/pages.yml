@@ -1,0 +1,47 @@
+name: Deploy do front no GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Aponta o front para a API no Render
+        env:
+          API_URL: ${{ vars.SEFAZTAON_API_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "::error::Defina a variável do repositório SEFAZTAON_API_URL (Settings > Secrets and variables > Actions > Variables)."
+            exit 1
+          fi
+          API_URL="${API_URL%/}"
+          printf 'window.SEFAZTAON_API_BASE = "%s";\n' "$API_URL" > frontend/static/config.js
+          touch frontend/.nojekyll
+          cat frontend/static/config.js
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend
+      - id: deployment
+        uses: actions/deploy-pages@v4

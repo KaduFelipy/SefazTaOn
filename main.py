@@ -10,16 +10,18 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, Response, g, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, redirect, request, send_from_directory
 
 from monitor import config
 from monitor.catalog import Catalog, load_all_catalogs
 from monitor.cert_store import CertificateError, CertStore
 from monitor.cert_vault import VaultError, load_into_store, load_master_key
+from monitor.keepalive import KeepAlive
 from monitor.scheduler import MonitorScheduler
 from monitor.status import StatusEngine
 from monitor.storage import WINDOW_SECONDS, Storage
 from monitor.tls import TLSContextFactory
+from monitor.web_session import SessionBusyError, WebCertSession
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -37,10 +39,12 @@ def create_app(
     start_background: bool = False,
     api_cache_ttl: float | None = None,
 ) -> Flask:
-    # API pública somente leitura: o certificado é gerenciado só pelo terminal
-    # (python -m monitor.certctl) e as configurações só por variáveis de ambiente.
+    # API pública de leitura. A única escrita é anexar o certificado A1 pela web,
+    # que fica só em memória e é descartado quando o navegador sai da página.
+    # As configurações da coleta vêm só de variáveis de ambiente.
     app = Flask(__name__, static_folder=str(FRONTEND_DIR / "static"), static_url_path="/static")
-    app.config["MAX_CONTENT_LENGTH"] = 1024  # nenhuma rota aceita corpo
+    # Só o upload do certificado aceita corpo (PFX ~10 KB); o resto é limitado no before_request.
+    app.config["MAX_CONTENT_LENGTH"] = config.CERT_UPLOAD_MAX_BYTES + 8 * 1024
 
     if catalogs is not None:
         cats = catalogs
@@ -58,6 +62,28 @@ def create_app(
     response_cache: OrderedDict[str, tuple[float, bytes, int, list]] = OrderedDict()
     cache_lock = threading.Lock()
 
+    def clear_cache() -> None:
+        with cache_lock:
+            response_cache.clear()
+
+    def on_web_cert_loaded() -> None:
+        tls_factory.invalidate()
+        clear_cache()
+        storage.enqueue_event("system", "certificate", None, "loaded", "Certificado anexado pela web")
+        scheduler.trigger_initial_sweep()
+
+    def on_web_cert_cleared(reason: str) -> None:
+        tls_factory.invalidate()
+        clear_cache()
+        storage.enqueue_event("system", "certificate", None, "removed", f"Certificado descartado ({reason})")
+
+    web_session = WebCertSession(
+        store, ttl=config.CERT_SESSION_TTL,
+        on_loaded=on_web_cert_loaded, on_cleared=on_web_cert_cleared,
+    )
+    upload_attempts: dict[str, list[float]] = {}
+    upload_lock = threading.Lock()
+
     app.extensions["sefaztaon"] = {
         "catalogs": cats,
         "catalog": cats.get("NFe") or next(iter(cats.values())),
@@ -66,12 +92,14 @@ def create_app(
         "storage": storage,
         "status_engine": status_engine,
         "scheduler": scheduler,
+        "web_session": web_session,
     }
 
     if start_background:
         storage.start()
         load_certificate_from_vault(app)
         scheduler.start()
+        web_session.start()
 
     def resolve_doc(raw: str | None) -> tuple[str | None, Catalog | None]:
         if not raw:
@@ -81,6 +109,26 @@ def create_app(
         if key in cats:
             return key, cats[key]
         return None, None
+
+    # --- Limite de corpo e CORS (front no GitHub Pages, API no Render) ---
+    allowed_origins = set(config.CORS_ORIGINS)
+
+    @app.before_request
+    def limit_body():
+        if request.path != "/api/v1/session/certificate" and (request.content_length or 0) > 1024:
+            return jsonify(error="Esta rota não aceita corpo de requisição."), 413
+        return None
+
+    @app.after_request
+    def cors_headers(resp):
+        origin = (request.headers.get("Origin") or "").rstrip("/")
+        if request.path.startswith("/api/") and origin and origin in allowed_origins:
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Session-Token"
+            resp.headers["Access-Control-Max-Age"] = "600"
+            resp.headers.add("Vary", "Origin")
+        return resp
 
     # --- Micro-cache das respostas GET ---
     # Muitos visitantes pedindo a mesma URL custam uma única consulta ao SQLite a cada TTL.
@@ -132,13 +180,81 @@ def create_app(
     def index():
         return send_from_directory(FRONTEND_DIR, "index.html")
 
+    # Compatibilidade com links antigos (/uf/SP?doc=CTe -> /?uf=SP&doc=CTe).
+    # O front usa query string para funcionar também no GitHub Pages.
     @app.get("/uf/<uf>")
     def uf_page(uf: str):
         doc, cat = resolve_doc(request.args.get("doc"))
         sigla = uf.upper()
         if not cat or sigla not in cat.ufs:
             return "UF inválida", 404
-        return send_from_directory(FRONTEND_DIR, "index.html")
+        return redirect(f"/?uf={sigla}&doc={doc}", code=302)
+
+    # --- Certificado anexado pela web (somente em memória) ---
+
+    def _client_ip() -> str:
+        fwd = request.headers.get("X-Forwarded-For", "")
+        return (fwd.split(",")[0].strip() if fwd else request.remote_addr) or "?"
+
+    def _rate_limited(ip: str, limit: int = 5, window: float = 60.0) -> bool:
+        now = time.monotonic()
+        with upload_lock:
+            hits = [t for t in upload_attempts.get(ip, []) if now - t < window]
+            if len(hits) >= limit:
+                upload_attempts[ip] = hits
+                return True
+            hits.append(now)
+            upload_attempts[ip] = hits
+            if len(upload_attempts) > 1024:
+                upload_attempts.clear()
+            return False
+
+    @app.post("/api/v1/session/certificate")
+    def api_v1_session_open():
+        if _rate_limited(_client_ip()):
+            return jsonify(error="Muitas tentativas. Aguarde um minuto."), 429
+        file = request.files.get("pfx")
+        password = request.form.get("password", "")
+        if file is None:
+            return jsonify(error="Envie o arquivo .pfx/.p12 no campo 'pfx'."), 400
+        data = file.read(config.CERT_UPLOAD_MAX_BYTES + 1)
+        try:
+            if len(data) > config.CERT_UPLOAD_MAX_BYTES:
+                return jsonify(error="Arquivo grande demais para um certificado A1."), 413
+            token, _info = web_session.open(data, password)
+        except SessionBusyError as exc:
+            return jsonify(error=str(exc)), 409
+        except CertificateError as exc:
+            return jsonify(error=str(exc)), 400
+        finally:
+            # Senha e bytes do PFX não sobrevivem a esta requisição.
+            del data, password
+        return jsonify(
+            token=token,
+            heartbeat_s=max(10, int(web_session.ttl / 5)),
+            ttl_s=int(web_session.ttl),
+            certificate=store.public_info(),
+        )
+
+    @app.post("/api/v1/session/heartbeat")
+    def api_v1_session_heartbeat():
+        if not web_session.heartbeat(request.headers.get("X-Session-Token")):
+            return jsonify(ok=False, error="Sessão encerrada."), 401
+        return jsonify(ok=True)
+
+    @app.delete("/api/v1/session")
+    def api_v1_session_delete():
+        if not web_session.close(request.headers.get("X-Session-Token")):
+            return jsonify(ok=False, error="Sessão inexistente."), 401
+        return jsonify(ok=True)
+
+    # Alvo do navigator.sendBeacon ao sair da página (não permite cabeçalhos:
+    # o token vem no corpo como text/plain).
+    @app.post("/api/v1/session/end")
+    def api_v1_session_end():
+        token = request.get_data(as_text=True, cache=False).strip()[:128]
+        web_session.close(token, reason="página fechada")
+        return "", 204
 
     # --- API v1 ---
 
@@ -264,6 +380,7 @@ def create_app(
             servico=cat.servico,
             docs_summary=docs_summary,
             certificate=cert_info,
+            cert_session_active=web_session.active(),
             settings=scheduler.settings_dict(),
             verify_tls=config.VERIFY_TLS,
             monitor_offline=monitor_offline,
@@ -430,7 +547,7 @@ def create_app(
 
     @app.errorhandler(413)
     def too_large(_):
-        return jsonify(error="Esta API não aceita corpo de requisição."), 413
+        return jsonify(error="Requisição grande demais."), 413
 
     return app
 
@@ -464,6 +581,8 @@ if __name__ == "__main__":
     ext["storage"].start()
     load_certificate_from_vault(app)
     ext["scheduler"].start()
+    ext["web_session"].start()
+    KeepAlive(config.KEEPALIVE_URL, min_s=config.KEEPALIVE_MIN_S, max_s=config.KEEPALIVE_MAX_S).start()
     try:
         from waitress import serve
     except ImportError:  # dev sem waitress instalado
