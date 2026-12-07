@@ -1,0 +1,25 @@
+[Unit]
+Description=SefazTaOn - API e coletor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sefaztaon
+Group=sefaztaon
+WorkingDirectory=/opt/sefaztaon
+EnvironmentFile=/etc/sefaztaon.env
+ExecStart=/opt/sefaztaon/venv/bin/python main.py
+Restart=always
+RestartSec=5
+
+# Endurecimento: o certificado só vive na memória do processo
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/sefaztaon
+MemoryDenyWriteExecute=false
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
