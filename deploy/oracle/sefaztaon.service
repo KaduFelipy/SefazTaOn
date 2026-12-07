@@ -15,14 +15,38 @@ RestartSec=5
 # uma cópia em memória ao processo ($CREDENTIALS_DIRECTORY/sefaztaon-master-key).
 LoadCredential=sefaztaon-master-key:/etc/sefaztaon/master.key
 
-# Endurecimento: só o diretório de dados (cofre cifrado + SQLite) é gravável
+# Endurecimento: só o diretório de dados (cofre cifrado + SQLite) é gravável e o
+# processo não tem privilégios, dispositivos, módulos de kernel nem outros usuários à vista.
 NoNewPrivileges=true
+UMask=0077
+LimitCORE=0
 PrivateTmp=true
+PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/sefaztaon
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug
+SystemCallErrorNumber=EPERM
+# cffi/cryptography podem precisar de páginas W+X
 MemoryDenyWriteExecute=false
-LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target
