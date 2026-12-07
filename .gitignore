@@ -1,0 +1,37 @@
+# Ambiente
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+
+# Dados locais (SQLite, cofre do certificado)
+data/
+
+# Certificados, chaves e cofres: NUNCA versionar
+*.pfx
+*.p12
+*.pem
+*.key
+*.crt
+*.cer
+*.enc
+*.cred
+certs/
+# Exceção: ACs Raiz públicas da ICP-Brasil (não são segredo)
+!monitor/ca/icp-brasil-roots.pem
+
+# Ferramentas
+.vercel/
+.playwright-mcp/
+.vscode/
+.idea/
+
+# Anotações pessoais e docs internos
+/docs
+pendencias.md
+
+# Sistema
+Thumbs.db
+.DS_Store

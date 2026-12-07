@@ -1,0 +1,175 @@
+{
+  "documento": "NFe",
+  "modelo": "55",
+  "versao_layout": "4.00",
+  "servico": "NFeStatusServico4",
+  "ns_doc": "http://www.portalfiscal.inf.br/nfe",
+  "ns_wsdl": "http://www.portalfiscal.inf.br/nfe/wsdl/NFeStatusServico4",
+  "dados_tag": "nfeDadosMsg",
+  "root_tag": "consStatServ",
+  "soap_action": "http://www.portalfiscal.inf.br/nfe/wsdl/NFeStatusServico4/nfeStatusServicoNF",
+  "revisado_em": "2026-12-05",
+  "fonte": "https://www.nfe.fazenda.gov.br/portal/webServices.aspx",
+  "autorizadores": {
+    "AM": {
+      "nome": "SEFAZ Amazonas",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.sefaz.am.gov.br/services2/services/NfeStatusServico4",
+        "2": "https://homnfe.sefaz.am.gov.br/services2/services/NfeStatusServico4"
+      },
+      "tls_profile": "icp-brasil+public"
+    },
+    "BA": {
+      "nome": "SEFAZ Bahia",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx",
+        "2": "https://hnfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx"
+      },
+      "tls_profile": "icp-brasil+public"
+    },
+    "GO": {
+      "nome": "SEFAZ Goiás",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.sefaz.go.gov.br/nfe/services/NFeStatusServico4",
+        "2": "https://homolog.sefaz.go.gov.br/nfe/services/NFeStatusServico4"
+      },
+      "tls_profile": "icp-brasil+public"
+    },
+    "MG": {
+      "nome": "SEFAZ Minas Gerais",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeStatusServico4",
+        "2": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeStatusServico4"
+      },
+      "tls_profile": "icp-brasil+public",
+      "min_interval": 180
+    },
+    "MS": {
+      "nome": "SEFAZ Mato Grosso do Sul",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.sefaz.ms.gov.br/ws/NFeStatusServico4",
+        "2": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeStatusServico4"
+      },
+      "tls_profile": "icp-brasil+public"
+    },
+    "MT": {
+      "nome": "SEFAZ Mato Grosso",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeStatusServico4",
+        "2": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeStatusServico4"
+      },
+      "tls_profile": "icp-brasil+public"
+    },
+    "PE": {
+      "nome": "SEFAZ Pernambuco",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeStatusServico4",
+        "2": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeStatusServico4"
+      },
+      "tls_profile": "icp-brasil+public"
+    },
+    "PR": {
+      "nome": "SEFAZ Paraná",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.sefa.pr.gov.br/nfe/NFeStatusServico4",
+        "2": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeStatusServico4"
+      },
+      "tls_profile": "icp-brasil"
+    },
+    "RS": {
+      "nome": "SEFAZ Rio Grande do Sul",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+        "2": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+      },
+      "tls_profile": "icp-brasil+public"
+    },
+    "SP": {
+      "nome": "SEFAZ São Paulo",
+      "tipo": "proprio",
+      "urls": {
+        "1": "https://nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx",
+        "2": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx"
+      },
+      "tls_profile": "icp-brasil+public"
+    },
+    "SVAN": {
+      "nome": "SEFAZ Virtual Ambiente Nacional",
+      "tipo": "virtual",
+      "urls": {
+        "1": "https://www.sefazvirtual.fazenda.gov.br/NFeStatusServico4/NFeStatusServico4.asmx",
+        "2": "https://hom.sefazvirtual.fazenda.gov.br/NFeStatusServico4/NFeStatusServico4.asmx"
+      },
+      "tls_profile": "icp-brasil+public",
+      "min_interval": 180
+    },
+    "SVRS": {
+      "nome": "SEFAZ Virtual Rio Grande do Sul",
+      "tipo": "virtual",
+      "urls": {
+        "1": "https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+        "2": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+      },
+      "tls_profile": "icp-brasil+public"
+    },
+    "SVC-AN": {
+      "nome": "SEFAZ Virtual de Contingência AN",
+      "tipo": "contingencia",
+      "urls": {
+        "1": "https://www.sefazvirtual.fazenda.gov.br/NFeStatusServico4/NFeStatusServico4.asmx",
+        "2": "https://hom.sefazvirtual.fazenda.gov.br/NFeStatusServico4/NFeStatusServico4.asmx"
+      },
+      "tls_profile": "icp-brasil+public",
+      "min_interval": 180,
+      "uf_representativa": "SP"
+    },
+    "SVC-RS": {
+      "nome": "SEFAZ Virtual de Contingência RS",
+      "tipo": "contingencia",
+      "urls": {
+        "1": "https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+        "2": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+      },
+      "tls_profile": "icp-brasil+public",
+      "uf_representativa": "PR"
+    }
+  },
+  "ufs": {
+    "AC": { "cuf": 12, "nome": "Acre", "regiao": "Norte", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "AL": { "cuf": 27, "nome": "Alagoas", "regiao": "Nordeste", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "AM": { "cuf": 13, "nome": "Amazonas", "regiao": "Norte", "autorizador": "AM", "contingencia": "SVC-RS" },
+    "AP": { "cuf": 16, "nome": "Amapá", "regiao": "Norte", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "BA": { "cuf": 29, "nome": "Bahia", "regiao": "Nordeste", "autorizador": "BA", "contingencia": "SVC-RS" },
+    "CE": { "cuf": 23, "nome": "Ceará", "regiao": "Nordeste", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "DF": { "cuf": 53, "nome": "Distrito Federal", "regiao": "Centro-Oeste", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "ES": { "cuf": 32, "nome": "Espírito Santo", "regiao": "Sudeste", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "GO": { "cuf": 52, "nome": "Goiás", "regiao": "Centro-Oeste", "autorizador": "GO", "contingencia": "SVC-RS" },
+    "MA": { "cuf": 21, "nome": "Maranhão", "regiao": "Nordeste", "autorizador": "SVAN", "contingencia": "SVC-RS" },
+    "MG": { "cuf": 31, "nome": "Minas Gerais", "regiao": "Sudeste", "autorizador": "MG", "contingencia": "SVC-AN" },
+    "MS": { "cuf": 50, "nome": "Mato Grosso do Sul", "regiao": "Centro-Oeste", "autorizador": "MS", "contingencia": "SVC-RS" },
+    "MT": { "cuf": 51, "nome": "Mato Grosso", "regiao": "Centro-Oeste", "autorizador": "MT", "contingencia": "SVC-RS" },
+    "PA": { "cuf": 15, "nome": "Pará", "regiao": "Norte", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "PB": { "cuf": 25, "nome": "Paraíba", "regiao": "Nordeste", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "PE": { "cuf": 26, "nome": "Pernambuco", "regiao": "Nordeste", "autorizador": "PE", "contingencia": "SVC-RS" },
+    "PI": { "cuf": 22, "nome": "Piauí", "regiao": "Nordeste", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "PR": { "cuf": 41, "nome": "Paraná", "regiao": "Sul", "autorizador": "PR", "contingencia": "SVC-RS" },
+    "RJ": { "cuf": 33, "nome": "Rio de Janeiro", "regiao": "Sudeste", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "RN": { "cuf": 24, "nome": "Rio Grande do Norte", "regiao": "Nordeste", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "RO": { "cuf": 11, "nome": "Rondônia", "regiao": "Norte", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "RR": { "cuf": 14, "nome": "Roraima", "regiao": "Norte", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "RS": { "cuf": 43, "nome": "Rio Grande do Sul", "regiao": "Sul", "autorizador": "RS", "contingencia": "SVC-AN" },
+    "SC": { "cuf": 42, "nome": "Santa Catarina", "regiao": "Sul", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "SE": { "cuf": 28, "nome": "Sergipe", "regiao": "Nordeste", "autorizador": "SVRS", "contingencia": "SVC-AN" },
+    "SP": { "cuf": 35, "nome": "São Paulo", "regiao": "Sudeste", "autorizador": "SP", "contingencia": "SVC-AN" },
+    "TO": { "cuf": 17, "nome": "Tocantins", "regiao": "Norte", "autorizador": "SVRS", "contingencia": "SVC-AN" }
+  }
+}

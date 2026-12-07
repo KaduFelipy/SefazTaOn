@@ -1,0 +1,4 @@
+flask>=3.1
+cryptography>=44
+requests>=2.32
+waitress>=3.0

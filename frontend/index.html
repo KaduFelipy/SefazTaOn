@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SefazTaOn · Monitor Nacional SEFAZ</title>
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- 1. Cabeçalho compacto -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-group">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 17v-5"/><path d="M8 17V9"/><path d="M13 17v-7"/><path d="M18 17V5"/><path d="M22 17v-4"/>
+        </svg>
+        <h1>SefazTaOn</h1>
+      </div>
+      <span class="brand-sep" aria-hidden="true"></span>
+      <p id="header-sub" class="brand-sub">NF-e 4.00 · Monitor Nacional (27 UFs + SVC-AN/SVC-RS) · SOAP 1.2 · mTLS</p>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="env-pill" class="chip chip-idle">–</span>
+      <button type="button" id="cert-pill" class="chip chip-idle chip-btn" title="Situação do certificado digital A1">
+        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>
+        </svg>
+        <span id="cert-pill-text">Certificado ausente</span>
+      </button>
+      <button type="button" id="btn-jump-incidents" class="icon-btn" title="Ir para incidentes recentes" aria-label="Incidentes recentes">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+        </svg>
+        <span id="bell-count" class="icon-badge" hidden>0</span>
+      </button>
+      <button type="button" id="btn-jump-settings" class="icon-btn" title="Ir para configuração da coleta" aria-label="Configuração da coleta">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div id="alert-banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+<main class="dashboard">
+  <!-- 2. Seletor global de tipo de conexão + Resumo de status -->
+  <section class="conn-bar panel" aria-label="Tipo de conexão e resumo nacional">
+    <div class="conn-selector">
+      <div class="conn-label">
+        <svg class="ico text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>
+        </svg>
+        <span>Tipo de conexão</span>
+      </div>
+      <div class="doc-tabs" role="tablist" aria-label="Documento fiscal">
+        <button type="button" class="doc-tab active" role="tab" aria-selected="true" data-doc="NFe">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+          </svg>
+          <span>NF-e</span>
+          <span class="doc-check" aria-hidden="true">✓</span>
+        </button>
+        <button type="button" class="doc-tab" role="tab" aria-selected="false" data-doc="NFCe">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/>
+          </svg>
+          <span>NFC-e</span>
+          <span class="doc-check" aria-hidden="true">✓</span>
+        </button>
+        <button type="button" class="doc-tab" role="tab" aria-selected="false" data-doc="CTe">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M10 17h4V5H2v12h3"/><path d="M20 17h2v-3.34a4 4 0 0 0-1.17-2.83L19 9h-5v8h1"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>
+          </svg>
+          <span>CT-e</span>
+          <span class="doc-check" aria-hidden="true">✓</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="status-strip" aria-label="Contagem de status das 27 UFs">
+      <div class="st-chip"><span class="dot dot-operacional"></span><strong id="sum-op" class="num">0</strong> operacional</div>
+      <div class="st-chip"><span class="dot dot-lento"></span><strong id="sum-lento" class="num">0</strong> lento</div>
+      <div class="st-chip"><span class="dot dot-instavel"></span><strong id="sum-inst" class="num">0</strong> instável</div>
+      <div class="st-chip"><span class="dot dot-fora"></span><strong id="sum-fora" class="num">0</strong> fora</div>
+      <div class="st-chip"><span class="dot dot-contingencia"></span><strong id="sum-svc" class="num">0</strong> contingência</div>
+      <div class="st-chip"><span class="dot dot-desconhecido"></span><strong id="sum-desc" class="num">27</strong> aguardando</div>
+    </div>
+  </section>
+
+  <!-- 3. Toolbar da visualização nacional -->
+  <section class="toolbar" aria-label="Controles da visualização nacional">
+    <div class="view-tabs" role="tablist">
+      <button type="button" class="view-tab active" role="tab" aria-selected="true" data-view="map">
+        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/>
+        </svg>
+        Mapa do Brasil
+      </button>
+      <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="table">
+        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+        </svg>
+        Tabela (27 UFs)
+      </button>
+      <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="auth" id="tab-auth">
+        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
+        </svg>
+        <span id="tab-auth-label">Autorizadores</span>
+      </button>
+    </div>
+
+    <div class="toolbar-right">
+      <label class="inline-field">
+        <span>Autorizador:</span>
+        <select id="filter-auth"><option value="">Todos</option></select>
+      </label>
+      <button type="button" id="btn-refresh" class="btn-outline" title="Atualizar leitura do painel">
+        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+        </svg>
+        <span id="refresh-label">Atualizar</span>
+        <span class="dot dot-operacional" id="refresh-dot"></span>
+      </button>
+    </div>
+  </section>
+
+  <!-- 4 & 5. Área Nacional: Mapa Geográfico Real (esquerda) + Resumo & Ranking (direita) -->
+  <section class="national-grid">
+    <!-- Painel principal: Mapa / Tabela / Autorizadores -->
+    <div class="panel map-panel">
+      <div id="view-map" class="view-pane map-pane">
+        <div class="map-viewport" id="map-viewport">
+          <svg id="brazil-svg" viewBox="0 0 760 660" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa geográfico de disponibilidade das 27 UFs do Brasil"></svg>
+
+          <!-- Legenda compacta no canto inferior esquerdo -->
+          <div class="map-legend" aria-label="Legenda de status da conexão">
+            <div class="legend-title">Status da conexão</div>
+            <div class="legend-item"><span class="dot dot-operacional"></span>Operacional</div>
+            <div class="legend-item"><span class="dot dot-lento"></span>Lento</div>
+            <div class="legend-item"><span class="dot dot-instavel"></span>Instável</div>
+            <div class="legend-item"><span class="dot dot-fora"></span>Fora</div>
+            <div class="legend-item"><span class="dot dot-contingencia"></span>Contingência</div>
+            <div class="legend-item"><span class="dot dot-desconhecido"></span>Aguardando</div>
+          </div>
+
+          <!-- Tooltip flutuante ao passar o mouse -->
+          <div id="map-tooltip" class="map-tooltip" role="tooltip" hidden></div>
+        </div>
+        <div id="map-fallback" class="empty-state" hidden>
+          Não foi possível carregar a malha geográfica do Brasil. Utilize a aba <strong>Tabela (27 UFs)</strong>.
+        </div>
+      </div>
+
+      <div id="view-table" class="view-pane" hidden>
+        <div class="table-wrap tall">
+          <table>
+            <thead>
+              <tr>
+                <th>UF</th><th>Região</th><th>Autorizador</th><th>Estado</th>
+                <th>Latência</th><th>P95 24h</th><th>Disp. 24h</th><th>Último retorno</th>
+              </tr>
+            </thead>
+            <tbody id="uf-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="view-auth" class="view-pane" hidden>
+        <div class="table-wrap tall">
+          <table>
+            <thead>
+              <tr>
+                <th>Autorizador</th><th>Tipo</th><th>Estado</th><th>UFs atendidas</th>
+                <th>P95 24h</th><th>Disp. 24h</th><th>Perfil TLS</th>
+              </tr>
+            </thead>
+            <tbody id="auth-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Painel lateral complementar: Resumo da UF selecionada + Ranking de latência -->
+    <aside class="panel side-panel" aria-label="Resumo e ranking">
+      <div class="side-block">
+        <div class="block-head">
+          <svg class="ico text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M3 17v-5"/><path d="M8 17V9"/><path d="M13 17v-7"/><path d="M18 17V5"/>
+          </svg>
+          <h2 id="summary-title">Resumo da conexão – NF-e · PR</h2>
+        </div>
+
+        <div class="kpi-row-3">
+          <div class="kpi-card">
+            <span class="kpi-label">Última latência</span>
+            <strong id="k-last" class="kpi-val num">–</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Média 24h</span>
+            <strong id="k-avg" class="kpi-val num">–</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">P95 24h</span>
+            <strong id="k-p95" class="kpi-val num">–</strong>
+          </div>
+        </div>
+
+        <div class="kpi-row-2">
+          <div class="kpi-card">
+            <span class="kpi-label">Disponibilidade 24h</span>
+            <strong id="k-up" class="kpi-val num">–</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Último retorno</span>
+            <strong id="k-motivo" class="kpi-val-sm">–</strong>
+          </div>
+        </div>
+      </div>
+
+      <hr class="divider">
+
+      <div class="side-block ranking-block">
+        <div class="block-head space">
+          <h2>Ranking de latência (P95 – 24h)</h2>
+          <span id="ranking-note" class="muted-xs"></span>
+        </div>
+        <div id="ranking-list" class="ranking-list muted">Sem amostras ainda.</div>
+        <div class="ranking-foot">
+          <button type="button" id="btn-ranking-toggle" class="btn-outline btn-sm" hidden>Ver ranking completo →</button>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- 6. Conexões individuais: Gráfico temporal + Últimas consultas -->
+  <section id="detail-section" class="panel detail-panel" aria-label="Conexões individuais">
+    <div class="detail-head">
+      <div class="detail-title-group">
+        <div class="block-head">
+          <svg class="ico text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M3 17v-5"/><path d="M8 17V9"/><path d="M13 17v-7"/><path d="M18 17V5"/>
+          </svg>
+          <h2 id="detail-title">Conexões individuais – Últimas consultas (NF-e)</h2>
+        </div>
+        <p id="detail-sub" class="detail-meta">–</p>
+      </div>
+
+      <div class="detail-controls">
+        <label class="inline-field">
+          <span>UF:</span>
+          <select id="sel-uf"></select>
+        </label>
+        <label class="inline-field">
+          <span>Janela:</span>
+          <select id="sel-window">
+            <option value="1h">1 hora</option>
+            <option value="6h">6 horas</option>
+            <option value="24h" selected>24 horas</option>
+            <option value="7d">7 dias</option>
+            <option value="30d">30 dias</option>
+          </select>
+        </label>
+        <label class="inline-field">
+          <span>Comparar:</span>
+          <select id="sel-compare"><option value="">Nenhum</option></select>
+        </label>
+        <a id="btn-export" class="btn-outline" href="/api/v1/export.csv?doc=NFe&uf=PR&days=7">CSV</a>
+      </div>
+    </div>
+
+    <div class="detail-grid">
+      <div class="chart-box">
+        <div class="chart-wrap"><canvas id="chart"></canvas></div>
+      </div>
+
+      <div class="queries-box">
+        <div class="queries-head">
+          <h3 id="queries-title">Últimas consultas – PR</h3>
+          <button type="button" id="btn-queries-toggle" class="btn-outline btn-sm" hidden>Ver todas as consultas →</button>
+        </div>
+        <div class="table-wrap queries-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Hora</th><th>Status</th><th>cStat</th><th>Total</th>
+                <th>Connect</th><th>TLS</th><th>TTFB</th><th>Detalhe</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. Acordeão 1: Incidentes recentes (fechado por padrão) -->
+  <section class="accordion panel" id="acc-incidents">
+    <button type="button" class="acc-trigger" aria-expanded="false" aria-controls="panel-incidents">
+      <span class="acc-left">
+        <svg class="ico text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+        <span>Incidentes recentes</span>
+        <span id="inc-count" class="count-pill">0</span>
+      </span>
+      <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div id="panel-incidents" class="acc-body" hidden>
+      <div id="events-list" class="events-list muted">Nenhum incidente registrado no período.</div>
+    </div>
+  </section>
+
+  <!-- 8. Acordeão 2: Certificado digital (A1) (fechado por padrão) -->
+  <section class="accordion panel" id="acc-cert">
+    <button type="button" class="acc-trigger" aria-expanded="false" aria-controls="panel-cert">
+      <span class="acc-left">
+        <svg class="ico text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h6"/>
+        </svg>
+        <span>Certificado digital (A1)</span>
+        <span id="cert-acc-summary" class="acc-summary">Nenhum certificado carregado</span>
+      </span>
+      <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div id="panel-cert" class="acc-body" hidden>
+      <dl class="info-grid">
+        <div><dt>Situação</dt><dd id="cert-status">Nenhum certificado carregado</dd></div>
+        <div><dt>Válido até</dt><dd id="cert-valid-until">–</dd></div>
+        <div><dt>Dias restantes</dt><dd id="cert-days-left" class="num">–</dd></div>
+      </dl>
+      <p class="hint">
+        O certificado é instalado pelo administrador diretamente no servidor e fica cifrado (AES-256-GCM).
+        Ele nunca é enviado ao navegador, e os dados do titular não são exibidos publicamente.
+      </p>
+    </div>
+  </section>
+
+  <!-- 9. Acordeão 3: Configuração da coleta (fechado por padrão, último bloco) -->
+  <section class="accordion panel" id="acc-settings">
+    <button type="button" class="acc-trigger" aria-expanded="false" aria-controls="panel-settings">
+      <span class="acc-left">
+        <svg class="ico text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span>Configuração da coleta</span>
+        <span id="settings-meta" class="acc-summary">–</span>
+      </span>
+      <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div id="panel-settings" class="acc-body" hidden>
+      <dl class="info-grid">
+        <div><dt>Ambiente</dt><dd id="cfg-ambiente">–</dd></div>
+        <div><dt>Modo de coleta</dt><dd id="cfg-mode">–</dd></div>
+        <div><dt>Tipo de consulta</dt><dd id="cfg-probe">–</dd></div>
+        <div><dt>Intervalo</dt><dd id="cfg-interval">–</dd></div>
+        <div><dt>Contingências (SVC)</dt><dd id="cfg-contingencia">–</dd></div>
+        <div><dt>Documentos coletados</dt><dd id="cfg-docs">–</dd></div>
+        <div><dt>Alvos ativos</dt><dd id="cfg-targets" class="num">–</dd></div>
+      </dl>
+      <p class="hint">Configuração somente leitura. Ajustes são feitos pelo administrador no servidor.</p>
+    </div>
+  </section>
+</main>
+
+<script src="/static/vendor/chart.umd.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
